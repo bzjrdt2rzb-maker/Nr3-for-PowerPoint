@@ -9,8 +9,13 @@ Keine Installation, kein Konto: einfach den Link öffnen.
 ## So funktioniert's
 
 1. **Studio öffnen** und **„PowerPoint öffnen“** klicken (oder die Datei ins Fenster ziehen).
-   - **PDF** → Folien sehen **exakt wie das Original** aus. In PowerPoint: *Datei → Speichern unter → PDF*.
-   - **.pptx** → Titel, Texte, Tabellen, Bilder und **Sprechernotizen** werden als bearbeitbare Folien übernommen (Design weicht ab).
+   - **.pptx** → **formatgetreu und bearbeitbar**: Design-Vorlage, Farben, Schriften, Formen, Gruppen,
+     Linien, Bilder, Tabellen, Diagramme, SmartArt und **Sprechernotizen** werden übernommen.
+     Texte direkt auf der Folie ändern, Elemente verschieben, Größe ändern, fett/Farbe/Ausrichtung,
+     neue Texte, Bilder und Formen einfügen.
+   - **Keynote** → in Keynote *Ablage → Exportieren → PowerPoint* (iPad: *Teilen → Exportieren → PowerPoint*)
+     und die .pptx öffnen. Das Keynote-Format selbst ist geschlossen und kann im Browser nicht gelesen werden.
+   - **PDF** → jede Seite als Bild (exakt, aber nicht bearbeitbar).
    - Bilder (PNG/JPG) → je ein Bild pro Folie.
 2. Im Editor **Abstimmungen** zwischen die Folien setzen.
 3. **▶ Präsentieren** – dabei wird ein **Raum mit 4-stelligem Code** geöffnet (wie bei einem Mehrspieler-Spiel).
@@ -22,7 +27,8 @@ Keine Installation, kein Konto: einfach den Link öffnen.
 | Typ | Wofür |
 |---|---|
 | 📝 Text-Folie | Titel, Text, Aufzählungen, optional mit Bild |
-| 🖼️ Bild-Folie | Bildschirmfüllend, z. B. importierte PowerPoint-Folie |
+| 🎨 PowerPoint-Folie | Frei gestaltbar wie in PowerPoint – importierte .pptx-Folien oder neu angelegt |
+| 🖼️ Bild-Folie | Bildschirmfüllend, z. B. Seite aus einer PDF |
 | 📊 Abstimmung | Multiple Choice (Einfach-/Mehrfachauswahl), Balken- oder Kreisdiagramm |
 | 🎚️ Skala | Bewertung 1–3 bis 1–10 mit Durchschnitt |
 | ☁️ Wortwolke | Begriffe sammeln, häufige Wörter werden größer |
@@ -55,7 +61,10 @@ Notizen, 4 Designs, Tastenkürzel (`?` im Präsentationsmodus).
   Präsentations-Fenster. Der öffentliche Dienst **PeerJS** (0.peerjs.com) hilft nur beim Verbindungsaufbau –
   Folien, Fragen und Antworten laufen nicht darüber. Am zuverlässigsten klappt es, wenn alle im **gleichen Netz** sind.
 - Teilnehmende sind **anonym** (zufällige ID im Browser, damit man seine Stimme ändern kann).
-- Animationen und Videos aus PowerPoint werden nicht übernommen.
+- Animationen, Übergänge und Videos aus PowerPoint werden nicht übernommen; Bilder im Format EMF/WMF
+  und eingebettete Objekte werden im Editor gestrichelt markiert. Fehlt eine Schrift auf dem Gerät, wird eine
+  ähnliche verwendet (Calibri/Cambria werden durch die maßgleichen Schriften Carlito/Caladea ersetzt).
+- Probleme mit einer Datei oder der Verbindung? → **Systemcheck** (`check.html`)
 - Alte `.ppt`-Dateien bitte in PowerPoint als `.pptx` oder PDF speichern.
 
 ## Technik
@@ -67,4 +76,7 @@ Reine statische Webseite (GitHub Pages), kein Server:
 - `editor.html` – Folien bearbeiten
 - `present.html` – Präsentationsmodus und Raum
 - `assets/` – gemeinsame Logik: Speicher (IndexedDB), Import (PPTX/PDF), Live-Raum
-- `vendor/` – PeerJS (MIT), pdf.js (Apache 2.0), QR-Code-Generator von Kazuhiko Arase (MIT)
+- `assets/pptx.js` – PowerPoint-Leser (Master/Layout/Design, Formen, Tabellen, Diagramme, SmartArt)
+- `assets/canvas.js` – Darstellung und Bearbeitung der PowerPoint-Folien
+- `vendor/` – PeerJS (MIT), pdf.js (Apache 2.0), fflate (MIT), QR-Code-Generator von Kazuhiko Arase (MIT),
+  Schriften Carlito & Caladea (SIL Open Font License, siehe `vendor/fonts/OFL.txt`)

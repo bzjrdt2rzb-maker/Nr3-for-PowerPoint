@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const SLIDE_TYPES = ['content', 'image', 'choice', 'scale', 'wordcloud', 'open', 'qa'];
+const SLIDE_TYPES = ['content', 'image', 'canvas', 'choice', 'scale', 'wordcloud', 'open', 'qa'];
 const INTERACTIVE = ['choice', 'scale', 'wordcloud', 'open', 'qa'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -121,12 +121,12 @@ const Store = (() => {
       }
     });
   }
-  const preload = p => loadImages(p.slides.map(s => s.image));
+  const preload = p => loadImages(p.slides.flatMap(slideRefs));
   async function getImageBlob(ref) { const r = await tx('images', 'readonly', s => req(s.get(ref))); return r ? recordBlob(r) : null; }
 
   async function gcImages() {
     const used = new Set();
-    for (const p of await list()) for (const s of p.slides || []) if (s.image) used.add(s.image);
+    for (const p of await list()) for (const s of p.slides || []) for (const r of slideRefs(s)) used.add(r);
     await tx('images', 'readwrite', async s => {
       const keys = await req(s.getAllKeys());
       for (const k of keys) if (!used.has(k)) s.delete(k);
@@ -139,9 +139,9 @@ const Store = (() => {
   async function exportFile(id) {
     const p = await get(id);
     const images = {};
-    for (const s of p.slides) if (s.image && !images[s.image]) {
-      const b = await getImageBlob(s.image);
-      if (b) images[s.image] = await blobToDataUrl(b);
+    for (const ref of new Set(p.slides.flatMap(slideRefs))) {
+      const b = await getImageBlob(ref);
+      if (b) images[ref] = await blobToDataUrl(b);
     }
     return new Blob([JSON.stringify({ format: 'nr3', version: 1, presentation: p, images })], { type: 'application/json' });
   }
@@ -160,7 +160,7 @@ const Store = (() => {
       map[ref] = await putImage(bytes, m[1] || 'image/png');
     }
     const src = data.presentation;
-    const slides = (src.slides || []).map(s => Object.assign({}, s, { id: newSlideId(), image: s.image ? (map[s.image] || '') : '' }));
+    const slides = (src.slides || []).map(s => remapRefs(Object.assign({}, s, { id: newSlideId() }), map));
     const p = await create(src.title, slides);
     p.theme = src.theme || 'light';
     return save(p);
@@ -168,6 +168,23 @@ const Store = (() => {
 
   return { list, get, save, create, remove, duplicate, getLive, saveLive, putImage, loadImages, preload, exportFile, importFile, gcImages, urls, channel };
 })();
+
+/** Alle Bild-Referenzen einer Folie */
+function slideRefs(s) {
+  const out = [];
+  if (!s) return out;
+  if (s.image) out.push(s.image);
+  if (s.bg && s.bg.image) out.push(s.bg.image);
+  for (const it of Array.isArray(s.items) ? s.items : []) { if (it && it.src) out.push(it.src); if (it && it.fillImage) out.push(it.fillImage); }
+  return out.filter(r => typeof r === 'string' && r.startsWith('idb:'));
+}
+function remapRefs(s, map) {
+  const m = r => (r ? map[r] || '' : '');
+  if (s.image) s.image = m(s.image);
+  if (s.bg && s.bg.image) s.bg = Object.assign({}, s.bg, { image: m(s.bg.image) });
+  if (Array.isArray(s.items)) s.items = s.items.map(it => Object.assign({}, it, it.src ? { src: m(it.src) } : {}, it.fillImage ? { fillImage: m(it.fillImage) } : {})).filter(it => it.kind !== 'image' || it.src);
+  return s;
+}
 
 /** Kurzer Inhalts-Hash (SHA-256, Fallback FNV-1a falls crypto.subtle fehlt, z. B. ohne HTTPS) */
 async function hashBytes(buf) {
@@ -224,6 +241,10 @@ function sanitizeSlide(s) {
   if (type === 'wordcloud') slide.maxWords = clampInt(s.maxWords, 1, 5, 3);
   if (type === 'open') slide.maxEntries = clampInt(s.maxEntries, 1, 10, 3);
   if (INTERACTIVE.includes(type)) slide.hideResults = !!s.hideResults;
+  if (type === 'canvas') {
+    if (typeof Canvas !== 'undefined') Canvas.sanitizeSlideData(s, slide);
+    else { slide.aspect = s.aspect; slide.bg = s.bg; slide.items = Array.isArray(s.items) ? s.items : []; }
+  }
   return slide;
 }
 

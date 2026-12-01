@@ -99,95 +99,8 @@ async function readRels(zip, file) {
   return out;
 }
 
-function pptParagraphs(spXml) {
-  const body = spXml.match(/<p:txBody>([\s\S]*?)<\/p:txBody>/);
-  if (!body) return [];
-  const out = [];
-  for (const pm of body[1].matchAll(/<a:p>([\s\S]*?)<\/a:p>|<a:p\s[^>]*>([\s\S]*?)<\/a:p>/g)) {
-    const inner = pm[1] != null ? pm[1] : pm[2];
-    let text = '';
-    for (const t of inner.matchAll(/<a:t>([\s\S]*?)<\/a:t>|<a:t\s[^>]*>([\s\S]*?)<\/a:t>|<a:br\b[^>]*\/>/g)) {
-      text += t[0].startsWith('<a:br') ? ' ' : xmlDecode(t[1] != null ? t[1] : t[2]);
-    }
-    text = text.replace(/\s+/g, ' ').trim();
-    if (text) out.push(text);
-  }
-  return out;
-}
-
-function pptPlaceholder(spXml) {
-  const ph = spXml.match(/<p:ph\b[^>]*>/);
-  return ph ? (xmlAttr(ph[0], 'type') || 'body') : null;
-}
-
-async function parsePptxSlide(zip, file) {
-  const xml = (await zip.text(file)) || '';
-  const root = (xml.match(/<p:sld\b[^>]*>/) || [''])[0];
-  const rels = await readRels(zip, file);
-  let title = '';
-  const lines = [];
-  for (const m of xml.matchAll(/<p:sp\b[\s\S]*?<\/p:sp>/g)) {
-    const type = pptPlaceholder(m[0]);
-    if (['sldNum', 'dt', 'ftr', 'hdr'].includes(type)) continue;
-    const paras = pptParagraphs(m[0]);
-    if (!paras.length) continue;
-    if ((type === 'title' || type === 'ctrTitle') && !title) { title = paras.join(' '); continue; }
-    if (lines.length) lines.push('');
-    if (type === 'body' || type === 'obj') paras.forEach(p => lines.push('- ' + p)); else lines.push(...paras);
-  }
-  for (const m of xml.matchAll(/<a:tbl>[\s\S]*?<\/a:tbl>/g)) {
-    for (const row of m[0].matchAll(/<a:tr\b[\s\S]*?<\/a:tr>/g)) {
-      const cells = [...row[0].matchAll(/<a:tc\b[\s\S]*?<\/a:tc>/g)].map(c => pptParagraphs('<p:txBody>' + c[0] + '</p:txBody>').join(' '));
-      if (cells.some(Boolean)) lines.push('- ' + cells.join(' | '));
-    }
-  }
-  const pictures = [];
-  for (const m of xml.matchAll(/<a:blip\b[^>]*r:embed="([^"]+)"/g)) {
-    const r = rels.get(m[1]);
-    if (r && /\.(png|jpe?g|gif)$/i.test(r.target)) pictures.push(r.target);
-  }
-  let notes = '';
-  for (const r of rels.values()) {
-    if (!/\/notesSlide$/.test(r.type)) continue;
-    const nx = (await zip.text(r.target)) || '';
-    notes = [...nx.matchAll(/<p:sp\b[\s\S]*?<\/p:sp>/g)].filter(m => pptPlaceholder(m[0]) === 'body').map(m => pptParagraphs(m[0]).join('\n')).filter(Boolean).join('\n').trim();
-  }
-  return { hidden: xmlAttr(root, 'show') === '0', title, text: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(), pictures, notes };
-}
-
 async function importPptx(file, progress) {
-  const zip = readZip(file.buf);
-  const presFile = 'ppt/presentation.xml';
-  const pres = await zip.text(presFile);
-  if (!pres) throw new Error('Die Datei ist beschädigt oder keine .pptx-Datei.');
-  const rels = await readRels(zip, presFile);
-  const ids = [...pres.matchAll(/<p:sldId\b[^>]*>/g)].map(m => rels.get(xmlAttr(m[0], 'r:id'))).filter(Boolean);
-  const slides = [];
-  for (let i = 0; i < ids.length; i++) {
-    progress && progress(`Folie ${i + 1} von ${ids.length} wird gelesen …`, (i + 1) / ids.length);
-    const s = await parsePptxSlide(zip, ids[i].target);
-    if (s.hidden) continue;
-    let image = '';
-    // größtes Bild der Folie übernehmen
-    let best = null;
-    for (const pic of s.pictures) {
-      const d = await zip.read(pic).catch(() => null);
-      if (d && (!best || d.length > best.d.length)) best = { pic, d };
-    }
-    if (best) {
-      const ext = best.pic.split('.').pop().toLowerCase();
-      image = await Store.putImage(best.d, ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg');
-    }
-    if (image && !s.title && !s.text) slides.push({ type: 'image', image, title: '', notes: s.notes });
-    else slides.push({ type: 'content', title: s.title, text: s.text, image, notes: s.notes });
-  }
-  let title = '';
-  const core = await zip.text('docProps/core.xml');
-  if (core) { const t = core.match(/<dc:title>([\s\S]*?)<\/dc:title>/); if (t) title = xmlDecode(t[1]).trim(); }
-  return {
-    method: 'pptx', slides, title,
-    warnings: ['Aus der .pptx wurden Texte, Bilder und Notizen als bearbeitbare Folien übernommen – Design und Layout weichen ab. Für ein originalgetreues Aussehen in PowerPoint „Speichern unter → PDF“ wählen und die PDF importieren.'],
-  };
+  return PptxImport.importDeck(readZip(file.buf), progress);
 }
 
 // ---------------------------------------------------------------------------
@@ -309,7 +222,7 @@ async function importFiles(fileList, overlay) {
       if (isPdf(f)) r = await importPdf(f, progress);
       else if (isPowerPoint(f)) r = await importPptx(f, progress);
       else if (/\.ppt$/i.test(f.name)) throw new Error('Das alte .ppt-Format wird nicht unterstützt. Bitte in PowerPoint als .pptx oder als PDF speichern.');
-      else if (/\.key$/i.test(f.name)) throw new Error('Keynote-Dateien werden nicht unterstützt. Bitte in Keynote „Exportieren → PDF“ wählen.');
+      else if (/\.key$/i.test(f.name)) throw new Error('Keynote-Dateien können nicht direkt gelesen werden (geschlossenes Apple-Format). In Keynote „Ablage → Exportieren → PowerPoint“ wählen (iPad: Teilen → Exportieren → PowerPoint) und die .pptx öffnen – dann bleibt alles formatgetreu und bearbeitbar.');
       else throw new Error(`Dateityp wird nicht unterstützt (${f.type || f.name.split('.').pop() || 'unbekannt'}). Bitte .pptx, PDF oder Bilder wählen.`);
       if (!r.slides.length) throw new Error('In der Datei wurden keine (sichtbaren) Folien gefunden.');
       out.slides.push(...r.slides);

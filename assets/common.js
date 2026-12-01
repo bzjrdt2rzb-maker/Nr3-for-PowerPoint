@@ -4,6 +4,7 @@
 const TYPE_INFO = {
   content: { label: 'Text-Folie', icon: '📝', interactive: false },
   image: { label: 'Bild-Folie', icon: '🖼️', interactive: false },
+  canvas: { label: 'PowerPoint-Folie', icon: '🎨', interactive: false },
   choice: { label: 'Abstimmung', icon: '📊', interactive: true },
   scale: { label: 'Skala', icon: '🎚️', interactive: true },
   wordcloud: { label: 'Wortwolke', icon: '☁️', interactive: true },
@@ -319,6 +320,11 @@ class SlideView {
     this.resultBox = null;
     this.meta = null;
 
+    if (slide.type === 'canvas') {
+      if (typeof Canvas !== 'undefined') st.append(Canvas.render(slide).wrap);
+      return;
+    }
+
     if (slide.type === 'image') {
       if (slide.image) st.append(h('img', { class: 's-full', src: imgSrc(slide.image), alt: slide.title || '' }));
       else st.append(h('div', { class: 's-inner s-cover' }, h('div', { class: 's-title s-placeholder' }, 'Bild hochladen …')));
@@ -424,7 +430,7 @@ function busyOverlay(text) {
 }
 
 function importSummary(result) {
-  const how = { pdf: 'aus PDF, originalgetreu', pptx: 'Texte & Bilder übernommen', images: 'Bilder' }[result.method] || '';
+  const how = { pdf: 'aus PDF, originalgetreu als Bild', pptx: 'formatgetreu und bearbeitbar', images: 'Bilder' }[result.method] || '';
   return `${plural(result.slides.length, 'Folie', 'Folien')} importiert (${how})`;
 }
 
