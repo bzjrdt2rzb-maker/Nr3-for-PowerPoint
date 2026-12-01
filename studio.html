@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nr3 – Studio</title>
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/common.css">
+<style>
+  header.top { display: flex; align-items: center; gap: 16px; padding: 18px 28px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  header.top .logo { font-weight: 800; font-size: 20px; letter-spacing: -.02em; }
+  header.top .logo span { color: var(--accent); }
+  header.top .spacer { flex: 1; }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px; }
+  .join-info { padding: 16px 20px; margin-bottom: 26px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+  .join-info .urls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .join-info code { background: var(--surface-2); padding: 4px 9px; border-radius: 6px; font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
+  .pres { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+  .pres h3 { font-size: 17px; overflow-wrap: anywhere; }
+  .pres .meta { color: var(--muted); font-size: 13px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .pres .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 8px; }
+  .new { border: 2px dashed var(--border); background: transparent; box-shadow: none; display: flex; align-items: center; justify-content: center; min-height: 160px; cursor: pointer; color: var(--muted); font-size: 16px; font-weight: 600; border-radius: var(--radius); }
+  .new:hover, .new.drop { border-color: var(--accent); color: var(--accent); }
+  .new-col { display: grid; gap: 12px; }
+  .new-col .new { min-height: 74px; }
+  body.dragging main::after { content: 'Datei hier loslassen'; position: fixed; inset: 12px; border: 3px dashed var(--accent); border-radius: 16px; background: color-mix(in srgb, var(--accent-soft) 80%, transparent); display: grid; place-items: center; font-size: 22px; font-weight: 700; color: var(--accent); pointer-events: none; z-index: 50; }
+  .help { margin-top: 40px; padding: 20px 24px; }
+  .help h2 { font-size: 17px; margin-bottom: 10px; }
+  .help ol { margin: 0; padding-left: 20px; }
+  .help li { margin: 6px 0; }
+  @media (max-width: 600px) { main { padding: 16px; } header.top { padding: 14px 16px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Nr3 <span>for PowerPoint</span></div>
+  <div class="spacer"></div>
+  <button class="btn" id="pptBtn" title="PowerPoint (.pptx), PDF oder Bilder öffnen – oder einfach ins Fenster ziehen">⇪ PowerPoint öffnen</button>
+  <button class="btn primary" id="newBtn">+ Neue Präsentation</button>
+</header>
+<input type="file" id="pptFile" multiple hidden>
+<input type="file" id="nr3File" accept=".nr3,application/json" hidden>
+<main>
+  <div class="card join-info">
+    <div><b>Teilnehmer-Link</b><div class="hint">Hier machen alle mit – Raumcode steht auf der Folie:</div></div>
+    <div class="urls" id="urls"></div>
+    <div class="hint" style="flex-basis:100%">💾 Deine Präsentationen werden <b>nur in diesem Browser</b> gespeichert. Mit „Datei sichern“ kannst du sie auf einen anderen Rechner mitnehmen.</div>
+  </div>
+  <div class="grid" id="list"></div>
+
+  <div class="card help">
+    <h2>So funktioniert's</h2>
+    <ol>
+      <li><b>PowerPoint öffnen</b> (oder Datei ins Fenster ziehen) – oder eine neue Präsentation anlegen.
+        <div class="hint">Originalgetreu: in PowerPoint <i>Datei → Speichern unter → PDF</i> und die PDF öffnen. Eine <code>.pptx</code> wird als bearbeitbarer Text mit Bildern und Notizen übernommen.</div></li>
+      <li>Im Editor <b>Abstimmungen, Skalen, Wortwolken, Freitext oder Q&amp;A</b> zwischen die Folien setzen.</li>
+      <li><b>▶ Präsentieren</b> – dabei wird ein <b>Raum</b> geöffnet. Mit <kbd>F</kbd> auf Vollbild, mit Pfeiltasten oder Presenter blättern.</li>
+      <li>Das Publikum scannt den <b>QR-Code</b> oder öffnet den Teilnehmer-Link und gibt den <b>Raumcode</b> ein.</li>
+      <li>Ergebnisse jederzeit als <b>CSV (Excel)</b> herunterladen.</li>
+    </ol>
+    <p class="hint">Alles läuft in deinem Browser. Teilnehmende verbinden sich direkt mit dem Präsentations-Fenster; ein öffentlicher Vermittlungsdienst (PeerJS) hilft nur beim Verbindungsaufbau.</p>
+  </div>
+</main>
+<script src="assets/common.js"></script>
+<script src="assets/store.js"></script>
+<script src="assets/import.js"></script>
+<script src="assets/live.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const list = $('list');
+
+function ago(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  return d.toLocaleDateString('de-DE') + ', ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+}
+
+async function load() {
+  const items = await Store.list();
+  $('urls').innerHTML = '';
+  $('urls').append(h('code', {}, shortJoinUrl()));
+
+  list.innerHTML = '';
+  list.append(h('div', { class: 'new-col' },
+    h('button', { class: 'card new', onclick: () => $('pptFile').click() }, '⇪ PowerPoint öffnen'),
+    h('button', { class: 'card new', onclick: create }, '+ Leere Präsentation')));
+  for (const p of items) {
+    const interactive = p.slides.filter(s => INTERACTIVE.includes(s.type)).length;
+    list.append(h('div', { class: 'card pres' },
+      h('h3', {}, p.title),
+      h('div', { class: 'meta' }, h('span', {}, plural(p.slides.length, 'Folie', 'Folien')), h('span', {}, plural(interactive, 'Frage', 'Fragen'))),
+      h('div', { class: 'meta' }, 'Geändert: ' + ago(p.updatedAt)),
+      h('div', { class: 'actions' },
+        h('a', { class: 'btn primary small', href: 'present.html?id=' + p.id }, '▶ Präsentieren'),
+        h('a', { class: 'btn small', href: 'editor.html?id=' + p.id }, 'Bearbeiten'),
+        h('button', { class: 'btn small', onclick: () => csv(p) }, 'Ergebnisse (CSV)'),
+        h('button', { class: 'btn small ghost', title: 'Als Datei speichern (Sicherung / anderer Rechner)', onclick: () => backup(p) }, 'Datei sichern'),
+        h('button', { class: 'btn small ghost', title: 'Duplizieren', onclick: () => duplicate(p) }, 'Kopie'),
+        h('button', { class: 'btn small ghost danger', title: 'Löschen', onclick: () => remove(p) }, 'Löschen'))));
+  }
+  list.append(h('button', { class: 'card new', style: { minHeight: '74px' }, onclick: () => $('nr3File').click(), title: 'Eine mit „Datei sichern“ gespeicherte Präsentation öffnen' }, '📂 Gesicherte Datei (.nr3) öffnen'));
+}
+
+async function create() {
+  const title = prompt('Titel der Präsentation:', 'Meine Präsentation');
+  if (title === null) return;
+  const p = await Store.create(title);
+  location.href = 'editor.html?id=' + p.id;
+}
+async function duplicate(p) { await Store.duplicate(p.id); toast('Kopie erstellt'); load(); }
+async function remove(p) {
+  if (!confirm(`„${p.title}“ wirklich löschen? Alle Ergebnisse gehen verloren.`)) return;
+  await Store.remove(p.id);
+  load();
+}
+async function csv(p) { downloadBlob(exportCsv(await Store.get(p.id), await Store.getLive(p.id)), p.title + ' – Ergebnisse.csv'); }
+async function backup(p) {
+  const o = busyOverlay('Datei wird erstellt …'); o.progress(null);
+  try { downloadBlob(await Store.exportFile(p.id), p.title.replace(/[\\/:*?"<>|]/g, '') + '.nr3'); } finally { o.close(); }
+}
+
+$('newBtn').onclick = create;
+$('pptBtn').onclick = () => $('pptFile').click();
+$('pptFile').setAttribute('accept', IMPORT_ACCEPT);
+$('pptFile').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f); });
+$('nr3File').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { const p = await Store.importFile(f); toast('Geöffnet: ' + p.title); load(); } catch (err) { toast(err.message); }
+});
+
+async function openFiles(files) {
+  if (files.some(f => /\.nr3$/i.test(f.name))) {
+    for (const f of files.filter(f => /\.nr3$/i.test(f.name))) { try { await Store.importFile(f); } catch (e) { toast(e.message); } }
+    load();
+    return;
+  }
+  const overlay = busyOverlay('Wird gelesen …');
+  try {
+    const r = await importFiles(files, overlay);
+    if (!r.slides.length) throw new Error(r.warnings.join(' ') || 'Keine Folien gefunden.');
+    const p = await Store.create(r.title, r.slides);
+    try {
+      sessionStorage.setItem('nr3importNotice', JSON.stringify({ warn: r.warnings.length > 0, text: [r.messages.join(' · ') + '. Füge jetzt über „+ Folie hinzufügen“ Abstimmungen ein.'].concat(r.warnings).join(' ') }));
+    } catch { /* ohne Speicher */ }
+    location.href = 'editor.html?id=' + p.id;
+  } catch (e) {
+    overlay.close();
+    toast(e.message);
+  }
+}
+
+// Datei ins Fenster ziehen
+let dragDepth = 0;
+document.addEventListener('dragenter', e => { if (e.dataTransfer.types.includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
+document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+document.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  dragDepth = 0; document.body.classList.remove('dragging');
+  if (!e.dataTransfer.files.length) return;
+  e.preventDefault();
+  openFiles([...e.dataTransfer.files]);
+});
+
+if (Store.channel) Store.channel.addEventListener('message', () => load());
+load().catch(e => toast(e.message));
+</script>
+</body>
+</html>

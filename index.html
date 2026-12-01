@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#3b5bdb">
 <title>Mitmachen</title>
-<link rel="icon" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/common.css">
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/common.css">
 <style>
   body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
   header { padding: 14px 18px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -17,7 +17,8 @@
   h1 { font-size: 23px; margin-bottom: 18px; overflow-wrap: anywhere; }
   .center { text-align: center; }
   .codebox { margin-top: 12vh; }
-  .codebox input { font-size: 30px; text-align: center; letter-spacing: .25em; padding: 14px; font-variant-numeric: tabular-nums; }
+  .codebox input { font-size: 34px; text-align: center; letter-spacing: .3em; padding: 14px; text-transform: uppercase; font-weight: 700; }
+  .studio-link { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 14px; }
   .big-btn { width: 100%; padding: 15px; font-size: 17px; margin-top: 14px; border-radius: 12px; }
   .opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 15px 16px; margin-bottom: 10px; border-radius: 12px;
     border: 2px solid var(--border); background: var(--surface); cursor: pointer; font-size: 16px; }
@@ -57,9 +58,10 @@
 <body>
 <header id="hdr" hidden><span class="dot" id="dot"></span><span class="t" id="ptitle"></span><span class="hint" id="pos"></span></header>
 <main id="main"></main>
-<footer>Anonym · Nr3</footer>
+<footer>Anonym · Nr3 for PowerPoint</footer>
 
-<script src="/static/common.js"></script>
+<script src="vendor/peerjs.min.js"></script>
+<script src="assets/common.js"></script>
 <script>
 'use strict';
 const main = document.getElementById('main');
@@ -77,66 +79,128 @@ function getPid() {
 }
 const pid = getPid();
 
-let code = null, state = null, es = null, renderedKey = null, busy = false;
+let code = null, state = null, renderedKey = null, busy = false;
+let peer = null, conn = null, everConnected = false, retryTimer = null, reqId = 0;
+const pending = new Map();
 
+const cleanCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 function codeFromUrl() {
-  const m = location.pathname.match(/^\/j\/(\d{6})/);
-  if (m) return m[1];
-  const q = new URLSearchParams(location.search).get('c');
-  return q && /^\d{6}$/.test(q) ? q : null;
+  const c = cleanCode(new URLSearchParams(location.search).get('r') || location.hash.slice(1));
+  return c.length === 4 ? c : null;
 }
 
 function showCodeEntry(err) {
+  leave();
   $('hdr').hidden = true;
   renderedKey = null;
-  const input = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: '7', placeholder: '123 456', 'aria-label': 'Code' });
+  const input = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: '4', placeholder: 'ABCD', 'aria-label': 'Raumcode' });
   const errEl = h('div', { class: 'err' }, err || '');
-  const submit = async e => {
+  const submit = e => {
     e.preventDefault();
-    const c = input.value.replace(/\D/g, '');
-    if (c.length !== 6) { errEl.textContent = 'Der Code hat 6 Ziffern.'; return; }
-    try {
-      await api('GET', '/api/join/' + c);
-      history.replaceState(null, '', '/j/' + c);
-      start(c);
-    } catch (ex) { errEl.textContent = ex.message; }
+    const c = cleanCode(input.value);
+    if (c.length !== 4) { errEl.textContent = 'Der Raumcode hat 4 Zeichen.'; return; }
+    history.replaceState(null, '', '?r=' + c);
+    start(c);
   };
   main.innerHTML = '';
   main.append(h('form', { class: 'codebox center', onsubmit: submit },
     h('h1', {}, 'Mitmachen'),
-    h('p', { class: 'hint' }, 'Gib den Code ein, der auf der Präsentation angezeigt wird.'),
+    h('p', { class: 'hint' }, 'Gib den Raumcode ein, der auf der Präsentation angezeigt wird.'),
     input, errEl,
-    h('button', { class: 'btn primary big-btn', type: 'submit' }, 'Los geht\'s')));
+    h('button', { class: 'btn primary big-btn', type: 'submit' }, 'Los geht\'s')),
+    h('div', { class: 'studio-link center hint' }, 'Du möchtest selbst präsentieren? ', h('a', { href: 'studio.html' }, 'Zum Nr3-Studio →')));
   input.focus();
+}
+
+function waiting(text) {
+  main.innerHTML = '';
+  renderedKey = null;
+  main.append(h('div', { class: 'waiting' }, h('div', { class: 'emoji' }, '⏳'), text));
+}
+
+function leave() {
+  clearTimeout(retryTimer);
+  if (peer) { try { peer.destroy(); } catch { /* egal */ } }
+  peer = null; conn = null;
 }
 
 function start(c) {
   code = c;
+  everConnected = false;
   $('hdr').hidden = false;
-  main.innerHTML = '';
-  main.append(h('div', { class: 'waiting' }, h('div', { class: 'emoji' }, '⏳'), 'Verbinde …'));
-  if (es) es.close();
-  es = new EventSource(`/api/stream/${code}?pid=${encodeURIComponent(pid)}`);
-  es.onmessage = ev => { $('dot').classList.remove('off'); state = JSON.parse(ev.data); render(); };
-  es.onerror = async () => {
-    $('dot').classList.add('off');
-    // Wenn die Präsentation gelöscht wurde oder der Code geändert wurde: zurück zur Eingabe
-    try { await api('GET', '/api/join/' + code); } catch (e) {
-      if (/nicht gefunden/i.test(e.message)) { es.close(); history.replaceState(null, '', '/'); showCodeEntry('Diese Präsentation ist nicht mehr verfügbar.'); }
-    }
-  };
+  $('ptitle').textContent = 'Raum ' + code;
+  waiting('Verbinde mit Raum ' + code + ' …');
+  connect();
+}
+
+function connect() {
+  leave();
+  if (!window.Peer) { showCodeEntry('Die Verbindung konnte nicht geladen werden. Bist du online?'); return; }
+  const p = new window.Peer(peerOptions());
+  peer = p;
+  let opened = false;
+  const timer = setTimeout(() => {
+    if (opened || peer !== p) return;
+    if (everConnected) retry(); else showCodeEntry('Raum nicht gefunden. Stimmt der Code und läuft die Präsentation noch?');
+  }, 15000);
+  p.on('open', () => {
+    const c = p.connect(PEER_PREFIX + code, { serialization: 'json', reliable: true });
+    c.on('open', () => {
+      if (peer !== p) return;
+      opened = true; everConnected = true; conn = c;
+      clearTimeout(timer);
+      $('dot').classList.remove('off');
+      c.send({ t: 'hello', pid });
+    });
+    c.on('data', onMessage);
+    c.on('close', () => { if (peer === p) { $('dot').classList.add('off'); retry(); } });
+  });
+  p.on('error', err => {
+    if (peer !== p) return;
+    const type = err && err.type;
+    if (opened && type !== 'peer-unavailable' && type !== 'network') return;
+    clearTimeout(timer);
+    if (everConnected) { $('dot').classList.add('off'); retry(); return; }
+    if (type === 'peer-unavailable') showCodeEntry('Raum nicht gefunden. Stimmt der Code und läuft die Präsentation noch?');
+    else showCodeEntry('Verbindung fehlgeschlagen. Prüfe deine Internetverbindung und versuche es nochmal.');
+  });
+  p.on('disconnected', () => { if (peer === p && !opened) { try { p.reconnect(); } catch { /* egal */ } } });
+}
+
+// Präsentation neu geladen oder kurz weg: automatisch wieder verbinden
+function retry() {
+  clearTimeout(retryTimer);
+  for (const [, r] of pending) r.reject(new Error('Verbindung unterbrochen – bitte nochmal senden.'));
+  pending.clear();
+  retryTimer = setTimeout(connect, 3000);
+}
+
+function onMessage(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.t === 'state') { state = msg; render(); }
+  else if (msg.t === 'ack') {
+    const r = pending.get(msg.id);
+    if (!r) return;
+    pending.delete(msg.id);
+    if (msg.ok) r.resolve(); else r.reject(new Error(msg.error || 'Fehler'));
+  }
 }
 
 async function respond(body) {
-  if (busy) return;
+  if (busy) return false;
+  if (!conn || !conn.open) { toast('Keine Verbindung – verbinde neu …'); return false; }
   busy = true;
   try {
-    await api('POST', '/api/respond/' + code, Object.assign({ pid, slideId: state.slide.id }, body));
+    const id = ++reqId;
+    await new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      conn.send(Object.assign({ t: 'respond', id, slideId: state.slide.id }, body));
+      setTimeout(() => { if (pending.delete(id)) reject(new Error('Keine Antwort – bitte nochmal versuchen.')); }, 8000);
+    });
     return true;
   } catch (e) { toast(e.message); return false; }
   finally { busy = false; }
 }
-
 function render() {
   const s = state.slide;
   $('ptitle').textContent = state.title;

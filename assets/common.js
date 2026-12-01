@@ -11,6 +11,10 @@ const TYPE_INFO = {
   qa: { label: 'Fragen (Q&A)', icon: '🙋', interactive: true },
 };
 
+// Raum-Verbindung (PeerJS): gleicher Präfix für Moderator und Teilnehmende
+const PEER_PREFIX = 'nr3-praesentation-v1-';
+const peerOptions = () => Object.assign({ debug: 0 }, window.NR3_PEER || {});
+
 function newSlideId() {
   const a = new Uint8Array(10);
   crypto.getRandomValues(a);
@@ -37,20 +41,6 @@ function h(tag, attrs, ...children) {
   }
   for (const c of children.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(c));
   return el;
-}
-
-async function api(method, url, body, opts = {}) {
-  const res = await fetch(url, {
-    method,
-    headers: Object.assign({ 'X-Nr3': '1' }, body !== undefined && !opts.raw ? { 'Content-Type': 'application/json' } : {}, opts.headers || {}),
-    body: body === undefined ? undefined : opts.raw ? body : JSON.stringify(body),
-    credentials: 'same-origin',
-  });
-  let data = null;
-  try { data = await res.json(); } catch { /* leer */ }
-  if (res.status === 401 && url.startsWith('/api/admin')) { location.href = '/admin/login'; throw new Error('Nicht angemeldet'); }
-  if (!res.ok) throw new Error((data && data.error) || `Fehler ${res.status}`);
-  return data;
 }
 
 let toastTimer;
@@ -330,7 +320,7 @@ class SlideView {
     this.meta = null;
 
     if (slide.type === 'image') {
-      if (slide.image) st.append(h('img', { class: 's-full', src: slide.image, alt: slide.title || '' }));
+      if (slide.image) st.append(h('img', { class: 's-full', src: imgSrc(slide.image), alt: slide.title || '' }));
       else st.append(h('div', { class: 's-inner s-cover' }, h('div', { class: 's-title s-placeholder' }, 'Bild hochladen …')));
       return;
     }
@@ -343,7 +333,7 @@ class SlideView {
       const title = h('div', { class: 's-title' + (slide.title ? '' : ' s-placeholder') }, slide.title || (slide.image || hasText ? '' : 'Titel'));
       const text = h('div', { class: 's-text', html: textToHtml(slide.text) });
       if (slide.image) {
-        inner.append(title, h('div', { class: 's-body' }, h('div', { class: 's-split' }, text, h('img', { src: slide.image, alt: '' }))));
+        inner.append(title, h('div', { class: 's-body' }, h('div', { class: 's-split' }, text, h('img', { src: imgSrc(slide.image), alt: '' }))));
       } else if (!hasText || (slide.text.split('\n').length <= 2 && !/^\s*[-*•–]\s/m.test(slide.text))) {
         inner.classList.add('s-cover');
         inner.append(title, text);
@@ -358,11 +348,9 @@ class SlideView {
     this.resultBox = h('div', { class: 's-body' });
     inner.append(this.resultBox);
     if (o.showJoin !== false) {
-      const url = o.joinUrl || location.origin;
-      const short = url.replace(/^https?:\/\//, '');
       st.append(h('div', { class: 's-join' },
-        h('div', { class: 'qr', html: qrSvg(url + '/j/' + (o.code || '')) }),
-        h('div', {}, 'Mitmachen auf', h('div', { class: 'url' }, short), 'Code ', h('b', {}, formatCode(o.code)))));
+        h('div', { class: 'qr', html: o.code ? qrSvg(joinLink(o.code)) : '' }),
+        h('div', {}, 'Mitmachen auf', h('div', { class: 'url' }, shortJoinUrl()), o.code ? ['Code ', h('b', {}, formatCode(o.code))] : 'Raum wird geöffnet …')));
     }
     this.meta = h('div', { class: 's-meta' });
     st.append(this.meta);
@@ -395,9 +383,13 @@ class SlideView {
 }
 
 function formatCode(code) {
-  const c = String(code || '');
-  return c.length === 6 ? c.slice(0, 3) + ' ' + c.slice(3) : c;
+  return String(code || '');
 }
+
+/** Basis-Adresse der App (Ordner von index.html), z. B. https://name.github.io/repo/ */
+function appBase() { return new URL('.', location.href).href; }
+function joinLink(code) { return appBase() + '?r=' + encodeURIComponent(code); }
+function shortJoinUrl() { return appBase().replace(/^https?:\/\//, '').replace(/\/$/, ''); }
 
 /** Beispiel-Ergebnisse für die Vorschau im Editor */
 function demoResults(slide) {
@@ -416,9 +408,6 @@ function demoResults(slide) {
 // PowerPoint-Import
 // ---------------------------------------------------------------------------
 
-const PPT_RE = /\.(pptx|pptm|ppsx|ppsm|ppt|pps|odp)$/i;
-const PPT_ACCEPT = '.pptx,.pptm,.ppsx,.ppsm,.ppt,.pps,.odp';
-const isPowerPoint = f => PPT_RE.test(f.name || '');
 
 /** Overlay mit Fortschrittsanzeige */
 function busyOverlay(text) {
@@ -434,33 +423,7 @@ function busyOverlay(text) {
   };
 }
 
-/** Lädt eine PowerPoint-Datei hoch und liefert die umgewandelten Folien. */
-function uploadPowerPoint(file, overlay) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/admin/import-pptx');
-    xhr.setRequestHeader('X-Nr3', '1');
-    xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-    xhr.upload.onprogress = e => {
-      if (!overlay) return;
-      if (e.lengthComputable && e.loaded < e.total) { overlay.set('PowerPoint wird hochgeladen …', file.name); overlay.progress(e.loaded / e.total); }
-      else { overlay.set('Folien werden umgewandelt …', 'Das kann bei großen Präsentationen eine Minute dauern.'); overlay.progress(null); }
-    };
-    xhr.upload.onload = () => { if (overlay) { overlay.set('Folien werden umgewandelt …', 'Das kann bei großen Präsentationen eine Minute dauern.'); overlay.progress(null); } };
-    xhr.onload = () => {
-      let data = null;
-      try { data = JSON.parse(xhr.responseText); } catch { /* leer */ }
-      if (xhr.status === 401) { location.href = '/admin/login'; return; }
-      if (xhr.status >= 200 && xhr.status < 300 && data) resolve(data);
-      else reject(new Error((data && data.error) || `Import fehlgeschlagen (${xhr.status})`));
-    };
-    xhr.onerror = () => reject(new Error('Verbindung zum Server unterbrochen.'));
-    xhr.send(file);
-  });
-}
-
 function importSummary(result) {
-  const how = { powerpoint: 'mit PowerPoint umgewandelt', libreoffice: 'mit LibreOffice umgewandelt', text: 'Texte & Bilder übernommen' }[result.method] || '';
+  const how = { pdf: 'aus PDF, originalgetreu', pptx: 'Texte & Bilder übernommen', images: 'Bilder' }[result.method] || '';
   return `${plural(result.slides.length, 'Folie', 'Folien')} importiert (${how})`;
 }

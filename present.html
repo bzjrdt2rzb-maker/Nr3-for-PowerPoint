@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Präsentation</title>
-<link rel="icon" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/common.css">
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/common.css">
 <style>
   html, body { height: 100%; overflow: hidden; background: #000; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -39,7 +39,7 @@
   #notes { position: fixed; left: 16px; top: 16px; z-index: 25; max-width: 420px; background: rgba(255, 250, 225, .97); color: #222; border-radius: 10px; padding: 12px 16px; box-shadow: 0 6px 24px rgba(0,0,0,.3); white-space: pre-wrap; font-size: 15px; display: none; max-height: 60vh; overflow: auto; }
   #notes.show { display: block; }
   #notes .t { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #8a6d00; margin-bottom: 6px; }
-  #conn { position: fixed; top: 12px; right: 12px; z-index: 40; background: #c92a2a; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 13px; display: none; }
+  #conn { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 40; background: #c92a2a; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 13px; display: none; max-width: calc(100vw - 24px); text-align: center; }
   #help { position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 50; align-items: center; justify-content: center; }
   #help .card { padding: 22px 28px; max-width: 520px; }
   #help table { border-collapse: collapse; width: 100%; }
@@ -61,6 +61,7 @@
   <button id="reset" title="Antworten dieser Folie löschen">↺ Zurücksetzen</button>
   <span class="sep"></span>
   <button id="qrBtn" title="Großer QR-Code (Q)">QR</button>
+  <button id="csvBtn" title="Ergebnisse als CSV (Excel) herunterladen">CSV</button>
   <button id="notesBtn" title="Notizen (N)">Notizen</button>
   <button id="fsBtn" title="Vollbild (F)">⛶</button>
   <button id="helpBtn" title="Tastenkürzel (?)">?</button>
@@ -74,7 +75,7 @@
   <div class="code">Code <b id="qrBigNum"></b></div>
 </div>
 <div id="notes"><div class="t">Notizen</div><div id="notesText"></div></div>
-<div id="conn">Verbindung getrennt – verbinde neu …</div>
+<div id="conn"></div>
 <div class="overlay" id="help">
   <div class="card">
     <h2 style="margin-bottom:12px">Tastenkürzel</h2>
@@ -90,12 +91,15 @@
       <tr><td><kbd>N</kbd></td><td>Notizen ein/aus</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>Overlay schließen / Beenden</td></tr>
     </table>
-    <p class="hint" style="margin-top:12px">Tipp: Öffne die Präsentation in einem zweiten Fenster (z. B. am Laptop), beide Fenster bleiben synchron.</p>
+    <p class="hint" style="margin-top:12px">Wichtig: Dieses Fenster ist der „Raum“. Solange es offen ist, können alle mitmachen. Schließt du es, ist die Abstimmung pausiert – die Ergebnisse bleiben gespeichert.</p>
   </div>
 </div>
 
-<script src="/vendor/qrcode.js"></script>
-<script src="/static/common.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/peerjs.min.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/store.js"></script>
+<script src="assets/live.js"></script>
 <script>
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -103,59 +107,40 @@ const id = params.get('id');
 const embed = params.get('embed') === '1';
 const $ = s => document.getElementById(s);
 
-let pres = null, live = null, joinUrl = location.origin, version = -1;
+let pres = null, room = null, v = null;
 const view = new SlideView($('stage'), { admin: true, onModerate: (action, payload) => {
   if (action === 'deleteWord' && !confirm(`„${payload.word}“ aus der Wortwolke entfernen?`)) return;
   if (action === 'deleteEntry' && !confirm('Diesen Beitrag entfernen?')) return;
-  control(action, payload);
+  room.control(action, payload);
 } });
+const control = (action, extra) => room && room.control(action, extra);
 
-async function control(action, extra) {
-  try { return await api('POST', `/api/admin/presentations/${id}/control`, Object.assign({ action }, extra || {})); }
-  catch (e) { toast(e.message); }
-}
+function slide() { return v ? v.slide : null; }
 
-async function loadPres() {
-  pres = await api('GET', '/api/admin/presentations/' + id);
-  document.title = 'Nr3 – ' + pres.title;
-}
-
-function slide() { return pres && live ? pres.slides[live.slideIndex] : null; }
-
-function render() {
-  if (!pres || !live) return;
-  const s = slide();
+function render(next) {
+  v = next;
+  const s = v.slide;
   const interactive = s && TYPE_INFO[s.type].interactive;
   view.render({
-    slide: s, theme: pres.theme, results: live.results, code: live.code || pres.code, joinUrl,
-    locked: live.locked, audience: live.audience,
-    hideResults: s && s.hideResults && !live.revealed,
+    slide: s, theme: pres.theme, results: v.results, code: v.code,
+    locked: v.locked, audience: v.audience,
+    hideResults: s && s.hideResults && !v.revealed,
   });
-  $('pos').textContent = pres.slides.length ? `${live.slideIndex + 1} / ${pres.slides.length}` : '0 / 0';
-  $('aud').textContent = '👥 ' + live.audience;
+  $('pos').textContent = v.slideCount ? `${v.slideIndex + 1} / ${v.slideCount}` : '0 / 0';
+  $('aud').textContent = '👥 ' + v.audience;
   $('lock').style.display = interactive ? '' : 'none';
   $('reset').style.display = interactive ? '' : 'none';
   $('reveal').style.display = interactive && s.hideResults ? '' : 'none';
-  $('lock').textContent = live.locked ? '🔓 Öffnen' : '🔒 Schließen';
-  $('lock').classList.toggle('on', live.locked);
-  $('reveal').classList.toggle('on', live.revealed);
+  $('lock').textContent = v.locked ? '🔓 Öffnen' : '🔒 Schließen';
+  $('lock').classList.toggle('on', v.locked);
+  $('reveal').classList.toggle('on', v.revealed);
   $('notesText').textContent = (s && s.notes) || '— keine Notizen —';
-  const code = live.code || pres.code;
-  $('qrBigCode').innerHTML = qrSvg(joinUrl + '/j/' + code);
-  $('qrBigUrl').textContent = joinUrl.replace(/^https?:\/\//, '');
-  $('qrBigNum').textContent = formatCode(code);
-}
-
-function connect() {
-  const es = new EventSource(`/api/admin/presentations/${id}/stream`);
-  es.onmessage = async ev => {
-    $('conn').style.display = 'none';
-    const data = JSON.parse(ev.data);
-    if (data.version !== version) { version = data.version; await loadPres(); }
-    live = data;
-    render();
-  };
-  es.onerror = () => { $('conn').style.display = 'block'; };
+  $('qrBigCode').innerHTML = v.code ? qrSvg(joinLink(v.code)) : '';
+  $('qrBigUrl').textContent = shortJoinUrl();
+  $('qrBigNum').textContent = v.code || '…';
+  $('conn').style.display = v.status === 'open' ? 'none' : 'block';
+  $('conn').textContent = v.statusText;
+  $('conn').style.background = v.status === 'error' ? '#c92a2a' : '#495057';
 }
 
 // Navigation
@@ -165,6 +150,7 @@ $('next').onclick = () => go('next');
 $('lock').onclick = () => control('lock');
 $('reveal').onclick = () => control('reveal');
 $('reset').onclick = () => { if (confirm('Alle Antworten dieser Folie löschen?')) control('resetSlide', { slideId: slide() && slide().id }); };
+$('csvBtn').onclick = () => downloadBlob(exportCsv(pres, room.live), (pres.title || 'ergebnisse') + ' – Ergebnisse.csv');
 const toggle = (el, force) => el.classList.toggle('show', force);
 $('qrBtn').onclick = () => toggle($('qrBig'));
 $('qrBig').onclick = () => toggle($('qrBig'), false);
@@ -173,19 +159,19 @@ $('helpBtn').onclick = () => toggle($('help'));
 $('help').onclick = () => toggle($('help'), false);
 $('black').onclick = () => toggle($('black'), false);
 $('fsBtn').onclick = fullscreen;
-$('exitBtn').href = '/admin/edit?id=' + id;
+$('exitBtn').href = 'editor.html?id=' + encodeURIComponent(id);
 function fullscreen() {
   if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen().catch(() => toast('Vollbild nicht möglich'));
 }
 
 document.addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || !room) return;
   const k = e.key;
   if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(k)) { e.preventDefault(); go('next'); }
   else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(k)) { e.preventDefault(); go('prev'); }
   else if (k === 'Home') control('goto', { index: 0 });
-  else if (k === 'End') control('goto', { index: pres ? pres.slides.length - 1 : 0 });
+  else if (k === 'End') control('goto', { index: pres.slides.length - 1 });
   else if (k === 'f' || k === 'F' || k === 'F5') { e.preventDefault(); fullscreen(); }
   else if (k === 'q' || k === 'Q') toggle($('qrBig'));
   else if (k === 'r' || k === 'R') { if (slide() && slide().hideResults) control('reveal'); }
@@ -196,7 +182,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'Escape') {
     const open = document.querySelector('.overlay.show, #notes.show');
     if (open) open.classList.remove('show');
-    else if (!document.fullscreenElement && !embed) location.href = '/admin/edit?id=' + id;
+    else if (!document.fullscreenElement && !embed) location.href = 'editor.html?id=' + encodeURIComponent(id);
   }
 });
 
@@ -220,16 +206,35 @@ if (embed) $('controls').classList.add('hidden'); else wake();
 // Klick auf die Folie (nicht auf Moderationsknöpfe) = weiter, wie in PowerPoint
 $('stage').addEventListener('click', e => { if (!e.target.closest('button, .admin')) go('next'); });
 
+// Änderungen aus dem Editor (anderer Tab) übernehmen
+if (Store.channel) Store.channel.addEventListener('message', async e => {
+  if (e.data && e.data.t === 'saved' && e.data.id === id && room) {
+    pres = await Store.get(id);
+    await Store.preload(pres);
+    room.setPresentation(pres);
+  }
+});
+window.addEventListener('pagehide', () => room && room.stop());
+
 (async () => {
   try {
-    const info = await api('GET', '/api/admin/info');
-    joinUrl = info.joinUrls[0];
-    await loadPres();
+    pres = await Store.get(id);
+    if (!pres) throw new Error('nicht gefunden');
+    document.title = 'Nr3 – ' + pres.title;
+    await Store.preload(pres);
+    const live = await Store.getLive(id);
     const start = params.get('start');
-    if (start !== null) await control('goto', { index: +start });
-    connect();
+    if (start !== null) {
+      live.slideIndex = +start;
+      // Startfolie nur einmal anwenden – beim Neuladen an der aktuellen Folie bleiben
+      params.delete('start');
+      history.replaceState(null, '', '?' + params.toString());
+    }
+    room = new LiveRoom(pres, live, render);
+    render(room.view());
+    room.start();
   } catch (e) {
-    document.body.innerHTML = '<p style="color:#fff;padding:40px">Präsentation nicht gefunden. <a href="/admin/">Zur Übersicht</a></p>';
+    document.body.innerHTML = '<p style="color:#fff;padding:40px">Präsentation nicht gefunden. <a href="studio.html" style="color:#9cf">Zur Übersicht</a></p>';
   }
 })();
 </script>

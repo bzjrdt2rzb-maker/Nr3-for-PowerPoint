@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Editor</title>
-<link rel="icon" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/common.css">
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/common.css">
 <style>
   html, body { height: 100%; }
   body { display: flex; flex-direction: column; }
@@ -59,7 +59,7 @@
 </head>
 <body>
 <header class="top">
-  <a class="btn ghost" href="/admin/" title="Zur Übersicht">← Übersicht</a>
+  <a class="btn ghost" href="studio.html" title="Zur Übersicht">← Übersicht</a>
   <input id="title" type="text" aria-label="Titel der Präsentation">
   <div class="spacer"></div>
   <span id="saveState"></span>
@@ -79,17 +79,19 @@
   </section>
   <aside class="props" id="props"></aside>
 </div>
-<input type="file" id="importFiles" accept=".pptx,.pptm,.ppsx,.ppsm,.ppt,.pps,.odp,image/png,image/jpeg,image/gif,image/webp,image/svg+xml" multiple hidden>
-<input type="file" id="singleFile" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>
+<input type="file" id="importFiles" multiple hidden>
+<input type="file" id="singleFile" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 
-<script src="/vendor/qrcode.js"></script>
-<script src="/static/common.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/store.js"></script>
+<script src="assets/import.js"></script>
 <script>
 'use strict';
 const id = new URLSearchParams(location.search).get('id');
 let pres = null;
 let current = 0;
-let joinUrl = location.origin;
+let previewCode = 'ABCD';
 const preview = new SlideView(document.getElementById('preview'));
 const $ = s => document.querySelector(s);
 
@@ -118,7 +120,7 @@ async function save() {
   saving = true; dirty = false;
   $('#saveState').textContent = 'Speichert …';
   try {
-    await api('PUT', '/api/admin/presentations/' + id, { title: pres.title, theme: pres.theme, slides: pres.slides });
+    await Store.save(pres);
     $('#saveState').textContent = dirty ? 'Ungespeichert …' : 'Gespeichert ✓';
   } catch (e) {
     $('#saveState').textContent = 'Fehler!';
@@ -126,7 +128,7 @@ async function save() {
     dirty = true;
   } finally { saving = false; }
 }
-window.addEventListener('beforeunload', e => { if (dirty || saving) { save(); e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (dirty || saving) { clearTimeout(saveTimer); save(); e.preventDefault(); e.returnValue = ''; } });
 
 // ---------------- Folienliste ----------------
 const thumbViews = [];
@@ -161,11 +163,11 @@ function renderList() {
     renderInto(v, s);
   });
   const addBtn = h('button', { class: 'btn primary', onclick: e => addMenu(e.currentTarget) }, '+ Folie hinzufügen');
-  const impBtn = h('button', { class: 'btn', onclick: () => $('#importFiles').click(), title: 'PowerPoint-Datei (.pptx) oder Bilder einfügen – oder einfach hierher ziehen' }, '⇪ PowerPoint einfügen');
+  const impBtn = h('button', { class: 'btn', onclick: () => $('#importFiles').click(), title: 'PowerPoint (.pptx), PDF oder Bilder an dieser Stelle einfügen – oder einfach hierher ziehen' }, '⇪ PowerPoint / PDF einfügen');
   box.append(h('div', { class: 'add-row' }, addBtn, impBtn));
 }
 function renderInto(view, s) {
-  view.render({ slide: s, theme: pres.theme, results: demoResults(s), code: pres.code, joinUrl, hideResults: false });
+  view.render({ slide: s, theme: pres.theme, results: demoResults(s), code: previewCode, hideResults: false });
 }
 function updateThumb(i) { if (thumbViews[i] && pres.slides[i]) renderInto(thumbViews[i], pres.slides[i]); }
 
@@ -220,7 +222,7 @@ function closeMenu() { document.querySelectorAll('.menu').forEach(m => m.remove(
 // ---------------- Vorschau ----------------
 function renderPreview() {
   const s = pres.slides[current];
-  preview.render({ slide: s, theme: pres.theme, results: s ? demoResults(s) : null, code: pres.code, joinUrl, hideResults: false });
+  preview.render({ slide: s, theme: pres.theme, results: s ? demoResults(s) : null, code: previewCode, hideResults: false });
   $('#previewHint').textContent = s && TYPE_INFO[s.type].interactive ? 'Vorschau mit Beispieldaten – im Präsentationsmodus erscheinen die echten Antworten live.' : '';
 }
 
@@ -247,7 +249,7 @@ function selectInput(s, key, options, num) {
 
 function imageField(s) {
   const box = h('div', { class: 'img-box' });
-  if (s.image) box.append(h('img', { src: s.image, alt: '' }));
+  if (s.image) box.append(h('img', { src: imgSrc(s.image), alt: '' }));
   box.append(h('button', { class: 'btn small', onclick: () => pickImage(url => { s.image = url; changed(); renderProps(); }) }, s.image ? 'Bild ersetzen' : 'Bild hochladen'));
   if (s.image) box.append(' ', h('button', { class: 'btn small ghost danger', onclick: () => { s.image = ''; changed(); renderProps(); } }, 'Entfernen'));
   return box;
@@ -330,7 +332,8 @@ function renderProps() {
 
 // ---------------- Bilder ----------------
 async function upload(file) {
-  return (await api('POST', '/api/admin/upload', file, { raw: true, headers: { 'Content-Type': file.type || 'application/octet-stream' } })).url;
+  if (!isImage(file)) throw new Error('Bitte ein Bild (PNG, JPG, GIF, WebP) wählen.');
+  return Store.putImage(file);
 }
 let pickCb = null;
 function pickImage(cb) { pickCb = cb; $('#singleFile').value = ''; $('#singleFile').click(); }
@@ -340,41 +343,18 @@ $('#singleFile').addEventListener('change', async e => {
   try { pickCb(await upload(f)); } catch (err) { toast(err.message); }
 });
 
-async function importFiles(fileList) {
-  const all = [...fileList];
-  const ppts = all.filter(isPowerPoint);
-  const images = all.filter(f => f.type.startsWith('image/')).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
-  if (!ppts.length && !images.length) { toast('Bitte eine PowerPoint-Datei (.pptx) oder Bilder wählen.'); return; }
-  let at = pres.slides.length ? current + 1 : 0;
-  const start = at;
-  const messages = [];
-  const overlay = busyOverlay('Wird importiert …');
-  try {
-    for (const f of ppts) {
-      try {
-        const result = await uploadPowerPoint(f, overlay);
-        const slides = result.slides.map(sl => Object.assign({ id: newSlideId() }, sl));
-        pres.slides.splice(at, 0, ...slides);
-        at += slides.length;
-        messages.push(importSummary(result));
-        if (result.warnings && result.warnings.length) showNotice(result.warnings.join(' '));
-      } catch (err) { toast(f.name + ': ' + err.message); }
-    }
-    for (let i = 0; i < images.length; i++) {
-      overlay.set(`Bild ${i + 1} von ${images.length} wird hochgeladen …`, images[i].name);
-      overlay.progress((i + 1) / images.length);
-      try {
-        const url = await upload(images[i]);
-        pres.slides.splice(at++, 0, { id: newSlideId(), type: 'image', title: '', image: url });
-      } catch (err) { toast(images[i].name + ': ' + err.message); }
-    }
-    if (images.length) messages.push(plural(images.length, 'Bild', 'Bilder') + ' importiert');
-  } finally { overlay.close(); }
-  if (at === start) return;
-  current = Math.min(start, pres.slides.length - 1);
+async function insertFiles(fileList) {
+  const overlay = busyOverlay('Wird gelesen …');
+  let r;
+  try { r = await importFiles(fileList, overlay); } finally { overlay.close(); }
+  if (r.warnings.length) showNotice(r.warnings.join(' '));
+  if (!r.slides.length) { if (!r.warnings.length) toast('Bitte PowerPoint (.pptx), PDF oder Bilder wählen.'); return; }
+  const at = pres.slides.length ? current + 1 : 0;
+  pres.slides.splice(at, 0, ...r.slides);
+  current = at;
   changed(true);
   select(current);
-  if (messages.length) toast(messages.join(' · '));
+  toast(r.messages.join(' · '));
 }
 
 function showNotice(text, warn = true) {
@@ -383,14 +363,16 @@ function showNotice(text, warn = true) {
   document.querySelector('section.preview').prepend(n);
 }
 
-$('#importFiles').addEventListener('change', e => { importFiles(e.target.files); e.target.value = ''; });
+$('#importFiles').addEventListener('change', e => { insertFiles([...e.target.files]); e.target.value = ''; });
 const slidesBox = $('#slides');
 slidesBox.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); slidesBox.classList.add('dragover'); } });
 slidesBox.addEventListener('dragleave', e => { if (e.target === slidesBox) slidesBox.classList.remove('dragover'); });
-slidesBox.addEventListener('drop', e => { slidesBox.classList.remove('dragover'); if (e.dataTransfer.files.length) { e.preventDefault(); importFiles(e.dataTransfer.files); } });
+slidesBox.addEventListener('drop', e => { slidesBox.classList.remove('dragover'); if (e.dataTransfer.files.length) { e.preventDefault(); insertFiles([...e.dataTransfer.files]); } });
 // Dateien irgendwo ins Fenster ziehen
 document.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
-document.addEventListener('drop', e => { if (e.dataTransfer.files.length && !e.defaultPrevented) { e.preventDefault(); importFiles(e.dataTransfer.files); } });
+document.addEventListener('drop', e => { if (e.dataTransfer.files.length && !e.defaultPrevented) { e.preventDefault(); insertFiles([...e.dataTransfer.files]); } });
+
+$('#importFiles').setAttribute('accept', IMPORT_ACCEPT);
 
 // ---------------- Kopfzeile ----------------
 $('#title').addEventListener('input', e => { pres.title = e.target.value; document.title = 'Nr3 – ' + pres.title; changed(); });
@@ -399,7 +381,7 @@ $('#presentBtn').addEventListener('click', async e => {
   e.preventDefault();
   clearTimeout(saveTimer);
   await save();
-  location.href = `/admin/present?id=${id}&start=${current}`;
+  location.href = `present.html?id=${encodeURIComponent(id)}&start=${current}`;
 });
 
 document.addEventListener('keydown', e => {
@@ -410,13 +392,14 @@ document.addEventListener('keydown', e => {
 
 (async () => {
   try {
-    const [p, info] = await Promise.all([api('GET', '/api/admin/presentations/' + id), api('GET', '/api/admin/info')]);
-    pres = p;
-    joinUrl = info.joinUrls[0];
+    pres = await Store.get(id);
+    if (!pres) throw new Error('nicht gefunden');
+    await Store.preload(pres);
+    previewCode = (await Store.getLive(id)).code || 'ABCD';
     $('#title').value = pres.title;
     $('#theme').value = pres.theme;
     document.title = 'Nr3 – ' + pres.title;
-    $('#presentBtn').href = '/admin/present?id=' + id;
+    $('#presentBtn').href = 'present.html?id=' + encodeURIComponent(id);
     renderList();
     select(0);
     $('#saveState').textContent = 'Gespeichert ✓';
@@ -425,7 +408,7 @@ document.addEventListener('keydown', e => {
       if (note) { sessionStorage.removeItem('nr3importNotice'); const n = JSON.parse(note); showNotice(n.text, n.warn); }
     } catch { /* ohne Speicher */ }
   } catch (e) {
-    document.body.innerHTML = '<p style="padding:40px">Präsentation nicht gefunden. <a href="/admin/">Zur Übersicht</a></p>';
+    document.body.innerHTML = '<p style="padding:40px">Präsentation nicht gefunden. <a href="studio.html">Zur Übersicht</a></p>';
   }
 })();
 </script>

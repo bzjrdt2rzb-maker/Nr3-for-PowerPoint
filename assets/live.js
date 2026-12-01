@@ -1,0 +1,369 @@
+/*
+ * Live-Raum im Browser des Moderators.
+ * Teilnehmende verbinden sich per Raumcode direkt mit diesem Browser (PeerJS / WebRTC).
+ * Der öffentliche PeerJS-Dienst vermittelt nur den Verbindungsaufbau;
+ * Fragen und Antworten laufen direkt zwischen den Geräten.
+ */
+'use strict';
+
+
+const MAX_TEXT = 280;
+const MAX_WORD = 30;
+
+// ---------------------------------------------------------------------------
+// Abstimmungslogik
+// ---------------------------------------------------------------------------
+
+function responsesFor(live, slide) {
+  let r = live.responses[slide.id];
+  if (!r) {
+    r = slide.type === 'qa' ? { questions: [] } : slide.type === 'open' ? { entries: [] } : { byPid: {} };
+    live.responses[slide.id] = r;
+  }
+  if (slide.type === 'qa' && !Array.isArray(r.questions)) r.questions = [];
+  if (slide.type === 'open' && !Array.isArray(r.entries)) r.entries = [];
+  if (!['qa', 'open'].includes(slide.type) && (!r.byPid || typeof r.byPid !== 'object')) r.byPid = {};
+  return r;
+}
+
+const normWord = w => w.trim().replace(/\s+/g, ' ').replace(/^[^\p{L}\p{N}#+]+|[^\p{L}\p{N}#+]+$/gu, '').slice(0, MAX_WORD);
+
+function aggregate(live, slide) {
+  if (!slide || !INTERACTIVE.includes(slide.type)) return null;
+  const r = responsesFor(live, slide);
+  switch (slide.type) {
+    case 'choice': {
+      const counts = slide.options.map(() => 0);
+      let voters = 0;
+      for (const v of Object.values(r.byPid)) {
+        if (!Array.isArray(v) || !v.length) continue;
+        voters++;
+        for (const i of v) if (i >= 0 && i < counts.length) counts[i]++;
+      }
+      return { type: 'choice', counts, voters };
+    }
+    case 'scale': {
+      const counts = Array.from({ length: slide.max }, () => 0);
+      let sum = 0, n = 0;
+      for (const v of Object.values(r.byPid)) if (v >= 1 && v <= slide.max) { counts[v - 1]++; sum += v; n++; }
+      return { type: 'scale', counts, voters: n, average: n ? sum / n : null };
+    }
+    case 'wordcloud': {
+      const map = new Map();
+      let voters = 0;
+      for (const words of Object.values(r.byPid)) {
+        if (!Array.isArray(words) || !words.length) continue;
+        voters++;
+        for (const w of words) {
+          const key = w.toLocaleLowerCase('de');
+          const e = map.get(key) || { word: w, count: 0 };
+          e.count++;
+          map.set(key, e);
+        }
+      }
+      return { type: 'wordcloud', words: [...map.values()].sort((a, b) => b.count - a.count).slice(0, 80), voters };
+    }
+    case 'open':
+      return { type: 'open', entries: r.entries.slice(-200).map(e => ({ id: e.id, text: e.text, ts: e.ts })), voters: new Set(r.entries.map(e => e.pid)).size, total: r.entries.length };
+    case 'qa': {
+      const questions = r.questions
+        .map(q => ({ id: q.id, text: q.text, votes: q.votes.length, answered: !!q.answered, ts: q.ts }))
+        .sort((a, b) => (a.answered - b.answered) || (b.votes - a.votes) || (a.ts - b.ts));
+      return { type: 'qa', questions, voters: new Set(r.questions.map(q => q.pid)).size };
+    }
+  }
+  return null;
+}
+
+function myState(live, slide, pid) {
+  if (!slide || !pid || !INTERACTIVE.includes(slide.type)) return null;
+  const r = responsesFor(live, slide);
+  switch (slide.type) {
+    case 'choice': return { selected: r.byPid[pid] || [] };
+    case 'scale': return { value: r.byPid[pid] || null };
+    case 'wordcloud': return { words: r.byPid[pid] || [] };
+    case 'open': return { count: r.entries.filter(e => e.pid === pid).length };
+    case 'qa': return { voted: r.questions.filter(q => q.votes.includes(pid)).map(q => q.id), mine: r.questions.filter(q => q.pid === pid).map(q => q.id) };
+  }
+  return null;
+}
+
+function publicSlide(slide) {
+  if (!slide) return null;
+  const s = { id: slide.id, type: slide.type, title: slide.title };
+  if (slide.type === 'choice') { s.options = slide.options; s.multiple = slide.multiple; }
+  if (slide.type === 'scale') { s.max = slide.max; s.minLabel = slide.minLabel; s.maxLabel = slide.maxLabel; }
+  if (slide.type === 'wordcloud') s.maxWords = slide.maxWords;
+  if (slide.type === 'open') s.maxEntries = slide.maxEntries;
+  return s;
+}
+
+function handleResponse(pres, live, slide, pid, body) {
+  if (!slide || slide.id !== body.slideId) return 'Diese Frage ist nicht mehr aktiv.';
+  if (!INTERACTIVE.includes(slide.type)) return 'Keine Abstimmung auf dieser Folie.';
+  if (live.locked[slide.id]) return 'Die Abstimmung ist geschlossen.';
+  const r = responsesFor(live, slide);
+  switch (slide.type) {
+    case 'choice': {
+      let sel = Array.isArray(body.value) ? body.value : [body.value];
+      sel = [...new Set(sel.map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < slide.options.length))];
+      if (!slide.multiple) sel = sel.slice(0, 1);
+      if (sel.length) r.byPid[pid] = sel; else delete r.byPid[pid];
+      return null;
+    }
+    case 'scale': {
+      const v = parseInt(body.value, 10);
+      if (!(v >= 1 && v <= slide.max)) return 'Ungültiger Wert.';
+      r.byPid[pid] = v;
+      return null;
+    }
+    case 'wordcloud': {
+      const existing = r.byPid[pid] || [];
+      const incoming = (Array.isArray(body.value) ? body.value : [body.value]).map(w => normWord(str(w, 200))).filter(Boolean);
+      if (!incoming.length) return 'Bitte ein Wort eingeben.';
+      const room = slide.maxWords - existing.length;
+      if (room <= 0) return 'Du hast schon alle Wörter abgegeben.';
+      r.byPid[pid] = existing.concat(incoming.slice(0, room));
+      return null;
+    }
+    case 'open': {
+      const text = str(body.value, MAX_TEXT).trim();
+      if (!text) return 'Bitte einen Text eingeben.';
+      if (r.entries.filter(e => e.pid === pid).length >= slide.maxEntries) return 'Maximale Anzahl Antworten erreicht.';
+      r.entries.push({ id: randomId(10), pid, text, ts: Date.now() });
+      return null;
+    }
+    case 'qa': {
+      if (body.action === 'upvote') {
+        const q = r.questions.find(x => x.id === body.questionId);
+        if (!q) return 'Frage nicht gefunden.';
+        const i = q.votes.indexOf(pid);
+        if (i >= 0) q.votes.splice(i, 1); else q.votes.push(pid);
+        return null;
+      }
+      const text = str(body.value, MAX_TEXT).trim();
+      if (!text) return 'Bitte eine Frage eingeben.';
+      if (r.questions.filter(q => q.pid === pid).length >= 20) return 'Zu viele Fragen.';
+      r.questions.push({ id: randomId(10), pid, text, votes: [], answered: false, ts: Date.now() });
+      return null;
+    }
+  }
+  return 'Unbekannt';
+}
+
+// ---------------------------------------------------------------------------
+// Raum (Host)
+// ---------------------------------------------------------------------------
+
+class LiveRoom {
+  constructor(pres, live, onChange) {
+    this.pres = pres;
+    this.live = live;
+    this.onChange = onChange || (() => {});
+    this.conns = new Map(); // conn -> { pid, tokens, last }
+    this.status = 'connecting';
+    this.statusText = 'Raum wird geöffnet …';
+    this.peer = null;
+    this.saveTimer = null;
+    this.bcTimer = null;
+    this.clamp();
+  }
+
+  // ----- Zustand -----
+  clamp() {
+    const n = this.pres.slides.length;
+    this.live.slideIndex = n ? Math.min(Math.max(0, this.live.slideIndex | 0), n - 1) : 0;
+    const ids = new Set(this.pres.slides.map(s => s.id));
+    for (const k of Object.keys(this.live.responses)) if (!ids.has(k)) delete this.live.responses[k];
+  }
+  slide() { return this.pres.slides[this.live.slideIndex] || null; }
+  audience() { const s = new Set(); for (const c of this.conns.values()) if (c.pid) s.add(c.pid); return s.size; }
+
+  view() {
+    const slide = this.slide();
+    return {
+      slide, slideIndex: this.live.slideIndex, slideCount: this.pres.slides.length,
+      code: this.status === 'open' ? this.live.code : '',
+      locked: !!(slide && this.live.locked[slide.id]),
+      revealed: !!(slide && this.live.reveal[slide.id]),
+      results: aggregate(this.live, slide),
+      audience: this.audience(),
+      status: this.status, statusText: this.statusText,
+    };
+  }
+
+  audienceBase() {
+    const slide = this.slide();
+    const visible = slide && INTERACTIVE.includes(slide.type) && (slide.type === 'qa' || !slide.hideResults || !!this.live.reveal[slide.id]);
+    return {
+      t: 'state', title: this.pres.title, slideIndex: this.live.slideIndex, slideCount: this.pres.slides.length,
+      slide: publicSlide(slide), locked: !!(slide && this.live.locked[slide.id]),
+      results: visible ? aggregate(this.live, slide) : null,
+    };
+  }
+
+  changed(save = true) {
+    if (save) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = setTimeout(() => Store.saveLive(this.live).catch(e => console.error(e)), 400);
+    }
+    this.onChange(this.view());
+    if (!this.bcTimer) {
+      this.bcTimer = setTimeout(() => {
+        this.bcTimer = null;
+        const base = this.audienceBase();
+        const slide = this.slide();
+        for (const [conn, c] of this.conns) if (c.pid) this.send(conn, Object.assign({}, base, { me: myState(this.live, slide, c.pid) }));
+      }, 120);
+    }
+  }
+
+  setPresentation(pres) {
+    this.pres = pres;
+    this.clamp();
+    this.changed();
+  }
+
+  control(action, p = {}) {
+    const live = this.live, slide = this.slide();
+    const find = id => this.pres.slides.find(x => x.id === id);
+    switch (action) {
+      case 'goto': live.slideIndex = clampInt(p.index, 0, Math.max(0, this.pres.slides.length - 1), 0); break;
+      case 'next': live.slideIndex = Math.min(this.pres.slides.length - 1, live.slideIndex + 1); break;
+      case 'prev': live.slideIndex = Math.max(0, live.slideIndex - 1); break;
+      case 'lock': if (slide) live.locked[slide.id] = !live.locked[slide.id]; break;
+      case 'reveal': if (slide) live.reveal[slide.id] = !live.reveal[slide.id]; break;
+      case 'resetSlide': { const s = find(p.slideId) || slide; if (s) { delete live.responses[s.id]; delete live.locked[s.id]; delete live.reveal[s.id]; } break; }
+      case 'deleteEntry': {
+        const s = find(p.slideId);
+        if (!s) break;
+        const r = responsesFor(live, s);
+        if (s.type === 'open') r.entries = r.entries.filter(e => e.id !== p.entryId);
+        if (s.type === 'qa') r.questions = r.questions.filter(q => q.id !== p.entryId);
+        break;
+      }
+      case 'deleteWord': {
+        const s = find(p.slideId);
+        if (!s || s.type !== 'wordcloud') break;
+        const key = str(p.word, 100).toLocaleLowerCase('de');
+        const r = responsesFor(live, s);
+        for (const pid of Object.keys(r.byPid)) r.byPid[pid] = r.byPid[pid].filter(w => w.toLocaleLowerCase('de') !== key);
+        break;
+      }
+      case 'answered': {
+        const s = find(p.slideId);
+        if (!s || s.type !== 'qa') break;
+        const q = responsesFor(live, s).questions.find(x => x.id === p.entryId);
+        if (q) q.answered = !q.answered;
+        break;
+      }
+    }
+    this.changed();
+  }
+
+  // ----- Netzwerk -----
+  send(conn, msg) { try { if (conn.open) conn.send(msg); } catch { /* egal */ } }
+
+  setStatus(status, text) { this.status = status; this.statusText = text; this.onChange(this.view()); }
+
+  start(attempt = 0) {
+    if (!window.Peer) { this.setStatus('error', 'Live-Verbindung nicht verfügbar (Bibliothek nicht geladen).'); return; }
+    if (!this.live.code || attempt >= 4) { this.live.code = makeRoomCode(); Store.saveLive(this.live); }
+    this.setStatus('connecting', 'Raum wird geöffnet …');
+    const peer = new window.Peer(PEER_PREFIX + this.live.code, peerOptions());
+    this.peer = peer;
+    let opened = false;
+    peer.on('open', () => { opened = true; this.setStatus('open', ''); this.changed(false); });
+    peer.on('connection', conn => this.accept(conn));
+    peer.on('disconnected', () => {
+      // Vermittlung weg – bestehende Verbindungen bleiben bestehen
+      if (this.peer === peer && !peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch { /* egal */ } }, 1500);
+    });
+    peer.on('error', err => {
+      const type = err && err.type;
+      if (opened && type !== 'unavailable-id') return;
+      try { peer.destroy(); } catch { /* egal */ }
+      if (this.peer !== peer) return;
+      if (type === 'unavailable-id') {
+        // Code belegt (z. B. Seite gerade neu geladen): kurz warten, dann ggf. neuen Code nehmen
+        setTimeout(() => this.start(attempt + 1), attempt < 3 ? 2500 : 0);
+      } else {
+        this.setStatus('error', 'Keine Verbindung zum Vermittlungsdienst. Versuche es erneut …');
+        setTimeout(() => { if (this.peer === peer) this.start(attempt); }, 5000);
+      }
+    });
+  }
+
+  newCode() {
+    this.live.code = makeRoomCode();
+    Store.saveLive(this.live);
+    if (this.peer) { const p = this.peer; this.peer = null; try { p.destroy(); } catch { /* egal */ } }
+    for (const conn of this.conns.keys()) try { conn.close(); } catch { /* egal */ }
+    this.conns.clear();
+    this.start(0);
+  }
+
+  accept(conn) {
+    const c = { pid: null, tokens: 10, last: Date.now() };
+    this.conns.set(conn, c);
+    conn.on('data', msg => {
+      // einfache Begrenzung: max. ~10 Nachrichten pro Sekunde
+      const now = Date.now();
+      c.tokens = Math.min(10, c.tokens + (now - c.last) / 100);
+      c.last = now;
+      if (c.tokens < 1) return;
+      c.tokens--;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.t === 'hello' && typeof msg.pid === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(msg.pid)) {
+        c.pid = msg.pid;
+        this.send(conn, Object.assign(this.audienceBase(), { me: myState(this.live, this.slide(), c.pid) }));
+        this.onChange(this.view());
+      } else if (msg.t === 'respond' && c.pid) {
+        const error = handleResponse(this.pres, this.live, this.slide(), c.pid, msg);
+        this.send(conn, { t: 'ack', id: msg.id, ok: !error, error });
+        if (!error) this.changed();
+      }
+    });
+    const drop = () => { if (this.conns.delete(conn)) this.onChange(this.view()); };
+    conn.on('close', drop);
+    conn.on('error', drop);
+  }
+
+  stop() {
+    clearTimeout(this.saveTimer);
+    Store.saveLive(this.live);
+    if (this.peer) { try { this.peer.destroy(); } catch { /* egal */ } this.peer = null; }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// CSV-Export der Ergebnisse
+// ---------------------------------------------------------------------------
+
+function exportCsv(pres, live) {
+  const cell = v => { const s = v == null ? '' : String(v); return '"' + (/^[=+\-@\t\r]/.test(s) ? "'" + s : s).replace(/"/g, '""') + '"'; };
+  const rows = [['Folie', 'Typ', 'Frage', 'Antwort', 'Anzahl']];
+  pres.slides.forEach((slide, idx) => {
+    if (!INTERACTIVE.includes(slide.type)) return;
+    const a = aggregate(live, slide), n = idx + 1;
+    if (a.type === 'choice') slide.options.forEach((o, i) => rows.push([n, 'Auswahl', slide.title, o, a.counts[i]]));
+    if (a.type === 'scale') {
+      a.counts.forEach((c, i) => rows.push([n, 'Skala', slide.title, String(i + 1), c]));
+      rows.push([n, 'Skala', slide.title, 'Durchschnitt', a.average == null ? '' : a.average.toFixed(2).replace('.', ',')]);
+    }
+    if (a.type === 'wordcloud') a.words.forEach(w => rows.push([n, 'Wortwolke', slide.title, w.word, w.count]));
+    if (a.type === 'open') responsesFor(live, slide).entries.forEach(e => rows.push([n, 'Freitext', slide.title, e.text, 1]));
+    if (a.type === 'qa') a.questions.forEach(q => rows.push([n, 'Fragen', slide.title, q.text + (q.answered ? ' (beantwortet)' : ''), q.votes]));
+  });
+  return new Blob(['﻿' + rows.map(r => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+}
+
+function downloadBlob(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
