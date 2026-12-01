@@ -113,10 +113,10 @@ function loadPdfJs() {
   if (!pdfjsLoading) {
     pdfjsLoading = new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = new URL('vendor/pdf.min.js', appBase()).href;
+      s.src = new URL('vendor/pdf.min.js?v=' + APP_VERSION, appBase()).href;
       s.onload = () => {
         if (!window.pdfjsLib) return reject(new Error('PDF-Bibliothek nicht geladen'));
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', appBase()).href;
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js?v=' + APP_VERSION, appBase()).href;
         resolve(window.pdfjsLib);
       };
       s.onerror = () => { pdfjsLoading = null; reject(new Error('PDF-Bibliothek konnte nicht geladen werden.')); };
@@ -138,7 +138,7 @@ async function importPdf(file, progress) {
   const doc = await pdfjs.getDocument({ data: new Uint8Array(file.buf.slice(0)), isEvalSupported: false }).promise;
   const slides = [];
   for (let i = 1; i <= doc.numPages; i++) {
-    progress && progress(`Seite ${i} von ${doc.numPages} wird übernommen …`, i / doc.numPages);
+    if (progress) await progress(`Seite ${i} von ${doc.numPages} wird übernommen …`, i / doc.numPages);
     const page = await doc.getPage(i);
     const base = page.getViewport({ scale: 1 });
     const viewport = page.getViewport({ scale: 1920 / Math.max(base.width, base.height * 16 / 9) });
@@ -200,7 +200,14 @@ function describeError(e) {
  */
 async function importFiles(fileList, overlay) {
   const out = { slides: [], messages: [], warnings: [], errors: [], title: '' };
-  const progress = (text, frac) => { if (overlay) { overlay.set(text); overlay.progress(frac); } };
+  // Fortschritt anzeigen, Oberfläche kurz zum Zug kommen lassen, Abbruch prüfen
+  const progress = async (text, frac) => {
+    if (overlay) {
+      if (overlay.cancelled) throw abortError();
+      overlay.set(text); overlay.progress(frac);
+    }
+    await new Promise(r => setTimeout(r, 0));
+  };
 
   // 1. Alles sofort einlesen
   const items = [];
@@ -230,6 +237,7 @@ async function importFiles(fileList, overlay) {
       out.warnings.push(...r.warnings);
       if (!out.title) out.title = r.title || f.name.replace(/\.[^.]+$/, '');
     } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
       console.error(e);
       out.errors.push({ file: f.name, message: describeError(e) });
     }
@@ -239,7 +247,7 @@ async function importFiles(fileList, overlay) {
   const images = items.filter(isImage).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
   let added = 0;
   for (let i = 0; i < images.length; i++) {
-    progress(`Bild ${i + 1} von ${images.length} …`, (i + 1) / images.length);
+    await progress(`Bild ${i + 1} von ${images.length} …`, (i + 1) / images.length);
     try {
       out.slides.push({ type: 'image', title: '', image: await Store.putImage(images[i].buf, imageType(images[i])) });
       added++;

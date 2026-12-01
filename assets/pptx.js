@@ -869,7 +869,7 @@ const PptxImport = (() => {
     const masters = new Map();
 
     for (let i = 0; i < slideRefs.length; i++) {
-      progress && progress(`Folie ${i + 1} von ${slideRefs.length} wird übernommen …`, (i + 1) / slideRefs.length);
+      if (progress) await progress(`Folie ${i + 1} von ${slideRefs.length} wird übernommen …`, (i + 1) / slideRefs.length);
       const slidePart = slideRefs[i].target;
       const sdoc = await pkg.xml(slidePart);
       if (!sdoc) continue;

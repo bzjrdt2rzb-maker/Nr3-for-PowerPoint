@@ -1,6 +1,21 @@
 /* Gemeinsame Hilfsfunktionen und Folien-Renderer für Nr3 for PowerPoint */
 'use strict';
 
+// Versionsprüfung: Seite und Programmdateien müssen zusammenpassen (sonst einmal neu laden,
+// z. B. wenn der Browser noch alte Dateien zwischengespeichert hat)
+const APP_VERSION = '2026-12-02a';
+(() => {
+  const meta = document.querySelector('meta[name="nr3-version"]');
+  const pageVersion = meta && meta.content;
+  if (!pageVersion || pageVersion === APP_VERSION) return;
+  const key = 'nr3-reload-' + APP_VERSION + '-' + pageVersion;
+  try {
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+  } catch { return; }
+  location.reload();
+})();
+
 const TYPE_INFO = {
   content: { label: 'Text-Folie', icon: '📝', interactive: false },
   image: { label: 'Bild-Folie', icon: '🖼️', interactive: false },
@@ -416,18 +431,24 @@ function demoResults(slide) {
 
 
 /** Overlay mit Fortschrittsanzeige */
-function busyOverlay(text) {
+function busyOverlay(text, opts = {}) {
   const label = h('div', { class: 'busy-text' }, text);
   const sub = h('div', { class: 'busy-sub' });
   const bar = h('div', { class: 'busy-bar' }, h('i'));
-  const el = h('div', { class: 'busy', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'busy-box card' }, h('div', { class: 'spinner' }), label, bar, sub));
-  document.body.append(el);
-  return {
+  const o = {
+    cancelled: false,
     set(t, s) { label.textContent = t; if (s !== undefined) sub.textContent = s; },
     progress(frac) { bar.classList.toggle('indeterminate', frac == null); bar.firstChild.style.width = frac == null ? '' : Math.round(frac * 100) + '%'; },
     close() { el.remove(); },
   };
+  const cancel = opts.cancel === false ? null : h('button', { class: 'btn small ghost', style: { marginTop: '12px' }, onclick: () => { o.cancelled = true; cancel.disabled = true; cancel.textContent = 'Wird abgebrochen …'; } }, 'Abbrechen');
+  const el = h('div', { class: 'busy', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'busy-box card' }, h('div', { class: 'spinner' }), label, bar, sub, cancel));
+  document.body.append(el);
+  return o;
 }
+
+/** Fehler für „vom Nutzer abgebrochen“ */
+const abortError = () => Object.assign(new Error('Abgebrochen'), { name: 'AbortError' });
 
 function importSummary(result) {
   const how = { pdf: 'aus PDF, originalgetreu als Bild', pptx: 'formatgetreu und bearbeitbar', images: 'Bilder' }[result.method] || '';
