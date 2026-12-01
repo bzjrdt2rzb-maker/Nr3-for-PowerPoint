@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nr3 – Präsentation</title>
+<link rel="icon" href="/static/favicon.svg">
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  html, body { height: 100%; overflow: hidden; background: #000; }
+  body { display: flex; align-items: center; justify-content: center; }
+  #stage { width: min(100vw, calc(100vh * 16 / 9)); }
+  body.hide-cursor { cursor: none; }
+
+  .controls {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 20;
+    display: flex; gap: 4px; align-items: center; background: rgba(20, 22, 30, .92); color: #fff;
+    padding: 6px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); transition: opacity .25s;
+    width: max-content; max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: center;
+  }
+  .controls.hidden { opacity: 0; pointer-events: none; }
+  .controls button, .controls a { background: transparent; border: 0; color: #fff; padding: 8px 11px; border-radius: 8px; cursor: pointer; font-size: 14px; text-decoration: none; white-space: nowrap; }
+  .controls button:hover, .controls a:hover { background: rgba(255, 255, 255, .14); }
+  .controls button.on { background: #3b5bdb; }
+  .controls .pos { padding: 0 8px; font-variant-numeric: tabular-nums; color: #c9ccd6; font-size: 14px; }
+  .controls .sep { width: 1px; height: 22px; background: rgba(255, 255, 255, .2); margin: 0 4px; }
+  .controls .aud { color: #c9ccd6; font-size: 13px; padding: 0 8px; }
+
+  .overlay { position: fixed; inset: 0; z-index: 30; display: none; }
+  .overlay.show { display: flex; }
+  #black { background: #000; }
+  #qrBig { background: rgba(10, 12, 20, .94); color: #fff; align-items: center; justify-content: center; flex-direction: column; gap: 3vh; text-align: center; cursor: pointer; }
+  #qrBig .qr { width: min(55vh, 80vw); background: #fff; padding: 1.5vh; border-radius: 1.5vh; }
+  #qrBig .qr svg { display: block; width: 100%; height: auto; }
+  #qrBig .url { font-size: 4.5vh; font-weight: 700; }
+  #qrBig .code { font-size: 3.4vh; color: #c9ccd6; }
+  #qrBig .code b { color: #fff; font-size: 6vh; letter-spacing: .08em; }
+
+  #notes { position: fixed; left: 16px; top: 16px; z-index: 25; max-width: 420px; background: rgba(255, 250, 225, .97); color: #222; border-radius: 10px; padding: 12px 16px; box-shadow: 0 6px 24px rgba(0,0,0,.3); white-space: pre-wrap; font-size: 15px; display: none; max-height: 60vh; overflow: auto; }
+  #notes.show { display: block; }
+  #notes .t { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #8a6d00; margin-bottom: 6px; }
+  #conn { position: fixed; top: 12px; right: 12px; z-index: 40; background: #c92a2a; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 13px; display: none; }
+  #help { position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 50; align-items: center; justify-content: center; }
+  #help .card { padding: 22px 28px; max-width: 520px; }
+  #help table { border-collapse: collapse; width: 100%; }
+  #help td { padding: 5px 8px; border-bottom: 1px solid var(--border); }
+  #help kbd { background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage"></div>
+
+<div class="controls" id="controls">
+  <button id="prev" title="Zurück (←)">◀</button>
+  <span class="pos" id="pos">–</span>
+  <button id="next" title="Weiter (→)">▶</button>
+  <span class="sep"></span>
+  <span class="aud" id="aud" title="Verbundene Teilnehmer">👥 0</span>
+  <button id="lock" title="Abstimmung schließen/öffnen (L)">🔒 Schließen</button>
+  <button id="reveal" title="Ergebnisse aufdecken (R)">👁 Ergebnisse</button>
+  <button id="reset" title="Antworten dieser Folie löschen">↺ Zurücksetzen</button>
+  <span class="sep"></span>
+  <button id="qrBtn" title="Großer QR-Code (Q)">QR</button>
+  <button id="notesBtn" title="Notizen (N)">Notizen</button>
+  <button id="fsBtn" title="Vollbild (F)">⛶</button>
+  <button id="helpBtn" title="Tastenkürzel (?)">?</button>
+  <a id="exitBtn" title="Beenden (Esc)">✕</a>
+</div>
+
+<div class="overlay" id="black"></div>
+<div class="overlay" id="qrBig" title="Klicken zum Schließen">
+  <div class="qr" id="qrBigCode"></div>
+  <div class="url" id="qrBigUrl"></div>
+  <div class="code">Code <b id="qrBigNum"></b></div>
+</div>
+<div id="notes"><div class="t">Notizen</div><div id="notesText"></div></div>
+<div id="conn">Verbindung getrennt – verbinde neu …</div>
+<div class="overlay" id="help">
+  <div class="card">
+    <h2 style="margin-bottom:12px">Tastenkürzel</h2>
+    <table>
+      <tr><td><kbd>→</kbd> <kbd>Leertaste</kbd> <kbd>Bild ↓</kbd></td><td>Nächste Folie</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>Bild ↑</kbd></td><td>Vorherige Folie</td></tr>
+      <tr><td><kbd>Pos1</kbd> / <kbd>Ende</kbd></td><td>Erste / letzte Folie</td></tr>
+      <tr><td><kbd>F</kbd></td><td>Vollbild</td></tr>
+      <tr><td><kbd>Q</kbd></td><td>Großer QR-Code</td></tr>
+      <tr><td><kbd>R</kbd></td><td>Ergebnisse aufdecken / verbergen</td></tr>
+      <tr><td><kbd>L</kbd></td><td>Abstimmung schließen / öffnen</td></tr>
+      <tr><td><kbd>B</kbd> oder <kbd>.</kbd></td><td>Schwarzer Bildschirm</td></tr>
+      <tr><td><kbd>N</kbd></td><td>Notizen ein/aus</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Overlay schließen / Beenden</td></tr>
+    </table>
+    <p class="hint" style="margin-top:12px">Tipp: Öffne die Präsentation in einem zweiten Fenster (z. B. am Laptop), beide Fenster bleiben synchron.</p>
+  </div>
+</div>
+
+<script src="/vendor/qrcode.js"></script>
+<script src="/static/common.js"></script>
+<script>
+'use strict';
+const params = new URLSearchParams(location.search);
+const id = params.get('id');
+const embed = params.get('embed') === '1';
+const $ = s => document.getElementById(s);
+
+let pres = null, live = null, joinUrl = location.origin, version = -1;
+const view = new SlideView($('stage'), { admin: true, onModerate: (action, payload) => {
+  if (action === 'deleteWord' && !confirm(`„${payload.word}“ aus der Wortwolke entfernen?`)) return;
+  if (action === 'deleteEntry' && !confirm('Diesen Beitrag entfernen?')) return;
+  control(action, payload);
+} });
+
+async function control(action, extra) {
+  try { return await api('POST', `/api/admin/presentations/${id}/control`, Object.assign({ action }, extra || {})); }
+  catch (e) { toast(e.message); }
+}
+
+async function loadPres() {
+  pres = await api('GET', '/api/admin/presentations/' + id);
+  document.title = 'Nr3 – ' + pres.title;
+}
+
+function slide() { return pres && live ? pres.slides[live.slideIndex] : null; }
+
+function render() {
+  if (!pres || !live) return;
+  const s = slide();
+  const interactive = s && TYPE_INFO[s.type].interactive;
+  view.render({
+    slide: s, theme: pres.theme, results: live.results, code: live.code || pres.code, joinUrl,
+    locked: live.locked, audience: live.audience,
+    hideResults: s && s.hideResults && !live.revealed,
+  });
+  $('pos').textContent = pres.slides.length ? `${live.slideIndex + 1} / ${pres.slides.length}` : '0 / 0';
+  $('aud').textContent = '👥 ' + live.audience;
+  $('lock').style.display = interactive ? '' : 'none';
+  $('reset').style.display = interactive ? '' : 'none';
+  $('reveal').style.display = interactive && s.hideResults ? '' : 'none';
+  $('lock').textContent = live.locked ? '🔓 Öffnen' : '🔒 Schließen';
+  $('lock').classList.toggle('on', live.locked);
+  $('reveal').classList.toggle('on', live.revealed);
+  $('notesText').textContent = (s && s.notes) || '— keine Notizen —';
+  const code = live.code || pres.code;
+  $('qrBigCode').innerHTML = qrSvg(joinUrl + '/j/' + code);
+  $('qrBigUrl').textContent = joinUrl.replace(/^https?:\/\//, '');
+  $('qrBigNum').textContent = formatCode(code);
+}
+
+function connect() {
+  const es = new EventSource(`/api/admin/presentations/${id}/stream`);
+  es.onmessage = async ev => {
+    $('conn').style.display = 'none';
+    const data = JSON.parse(ev.data);
+    if (data.version !== version) { version = data.version; await loadPres(); }
+    live = data;
+    render();
+  };
+  es.onerror = () => { $('conn').style.display = 'block'; };
+}
+
+// Navigation
+const go = action => control(action);
+$('prev').onclick = () => go('prev');
+$('next').onclick = () => go('next');
+$('lock').onclick = () => control('lock');
+$('reveal').onclick = () => control('reveal');
+$('reset').onclick = () => { if (confirm('Alle Antworten dieser Folie löschen?')) control('resetSlide', { slideId: slide() && slide().id }); };
+const toggle = (el, force) => el.classList.toggle('show', force);
+$('qrBtn').onclick = () => toggle($('qrBig'));
+$('qrBig').onclick = () => toggle($('qrBig'), false);
+$('notesBtn').onclick = () => toggle($('notes'));
+$('helpBtn').onclick = () => toggle($('help'));
+$('help').onclick = () => toggle($('help'), false);
+$('black').onclick = () => toggle($('black'), false);
+$('fsBtn').onclick = fullscreen;
+$('exitBtn').href = '/admin/edit?id=' + id;
+function fullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => toast('Vollbild nicht möglich'));
+}
+
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(k)) { e.preventDefault(); go('next'); }
+  else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(k)) { e.preventDefault(); go('prev'); }
+  else if (k === 'Home') control('goto', { index: 0 });
+  else if (k === 'End') control('goto', { index: pres ? pres.slides.length - 1 : 0 });
+  else if (k === 'f' || k === 'F' || k === 'F5') { e.preventDefault(); fullscreen(); }
+  else if (k === 'q' || k === 'Q') toggle($('qrBig'));
+  else if (k === 'r' || k === 'R') { if (slide() && slide().hideResults) control('reveal'); }
+  else if (k === 'l' || k === 'L') { if (slide() && TYPE_INFO[slide().type].interactive) control('lock'); }
+  else if (k === 'b' || k === 'B' || k === '.') toggle($('black'));
+  else if (k === 'n' || k === 'N') toggle($('notes'));
+  else if (k === '?') toggle($('help'));
+  else if (k === 'Escape') {
+    const open = document.querySelector('.overlay.show, #notes.show');
+    if (open) open.classList.remove('show');
+    else if (!document.fullscreenElement && !embed) location.href = '/admin/edit?id=' + id;
+  }
+});
+
+// Steuerleiste & Mauszeiger automatisch ausblenden
+let idle;
+function wake() {
+  if (embed) return;
+  $('controls').classList.remove('hidden');
+  document.body.classList.remove('hide-cursor');
+  clearTimeout(idle);
+  idle = setTimeout(() => {
+    if ($('controls').matches(':hover')) return wake();
+    $('controls').classList.add('hidden');
+    document.body.classList.add('hide-cursor');
+  }, 2500);
+}
+document.addEventListener('mousemove', wake);
+document.addEventListener('touchstart', wake, { passive: true });
+if (embed) $('controls').classList.add('hidden'); else wake();
+
+// Klick auf die Folie (nicht auf Moderationsknöpfe) = weiter, wie in PowerPoint
+$('stage').addEventListener('click', e => { if (!e.target.closest('button, .admin')) go('next'); });
+
+(async () => {
+  try {
+    const info = await api('GET', '/api/admin/info');
+    joinUrl = info.joinUrls[0];
+    await loadPres();
+    const start = params.get('start');
+    if (start !== null) await control('goto', { index: +start });
+    connect();
+  } catch (e) {
+    document.body.innerHTML = '<p style="color:#fff;padding:40px">Präsentation nicht gefunden. <a href="/admin/">Zur Übersicht</a></p>';
+  }
+})();
+</script>
+</body>
+</html>

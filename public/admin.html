@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nr3 – Meine Präsentationen</title>
+<link rel="icon" href="/static/favicon.svg">
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  header.top { display: flex; align-items: center; gap: 16px; padding: 18px 28px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  header.top .logo { font-weight: 800; font-size: 20px; letter-spacing: -.02em; }
+  header.top .logo span { color: var(--accent); }
+  header.top .spacer { flex: 1; }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px; }
+  .join-info { padding: 16px 20px; margin-bottom: 26px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+  .join-info .urls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .join-info code { background: var(--surface-2); padding: 4px 9px; border-radius: 6px; font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
+  .pres { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+  .pres h3 { font-size: 17px; overflow-wrap: anywhere; }
+  .pres .meta { color: var(--muted); font-size: 13px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .pres .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 8px; }
+  .new { border: 2px dashed var(--border); background: transparent; box-shadow: none; display: flex; align-items: center; justify-content: center; min-height: 160px; cursor: pointer; color: var(--muted); font-size: 16px; font-weight: 600; border-radius: var(--radius); }
+  .new:hover { border-color: var(--accent); color: var(--accent); }
+  .help { margin-top: 40px; padding: 20px 24px; }
+  .help h2 { font-size: 17px; margin-bottom: 10px; }
+  .help ol { margin: 0; padding-left: 20px; }
+  .help li { margin: 6px 0; }
+  @media (max-width: 600px) { main { padding: 16px; } header.top { padding: 14px 16px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Nr3 <span>for PowerPoint</span></div>
+  <div class="spacer"></div>
+  <button class="btn primary" id="newBtn">+ Neue Präsentation</button>
+</header>
+<main>
+  <div class="card join-info">
+    <div><b>Teilnehmer-Link</b><div class="hint">Alle im gleichen Netz können hier mitmachen:</div></div>
+    <div class="urls" id="urls"></div>
+  </div>
+  <div class="grid" id="list"></div>
+
+  <div class="card help">
+    <h2>So funktioniert's</h2>
+    <ol>
+      <li><b>Präsentation anlegen</b> und Folien hinzufügen: Text, Bilder, Abstimmungen, Skalen, Wortwolken, Freitext oder Fragen (Q&amp;A).</li>
+      <li><b>Vorhandene PowerPoint nutzen:</b> In PowerPoint <i>Datei → Exportieren → Dateityp ändern → PNG</i> wählen, „Alle Folien“ exportieren und die Bilder im Editor über „PowerPoint importieren“ hochladen (oder in die Folienliste ziehen). Danach Abstimmungen dazwischen einfügen.</li>
+      <li><b>Präsentieren</b> klicken, mit <kbd>F</kbd> auf Vollbild schalten und mit den Pfeiltasten oder dem Presenter blättern.</li>
+      <li>Das Publikum scannt den <b>QR-Code</b> oder öffnet den Teilnehmer-Link und gibt den <b>Code</b> ein.</li>
+      <li>Ergebnisse jederzeit als <b>CSV (Excel)</b> herunterladen.</li>
+    </ol>
+  </div>
+</main>
+<script src="/static/common.js"></script>
+<script>
+'use strict';
+const list = document.getElementById('list');
+
+function ago(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  return d.toLocaleDateString('de-DE') + ', ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+}
+
+async function load() {
+  const [items, info] = await Promise.all([api('GET', '/api/admin/presentations'), api('GET', '/api/admin/info')]);
+  const urls = document.getElementById('urls');
+  urls.innerHTML = '';
+  info.joinUrls.forEach(u => urls.append(h('code', {}, u)));
+
+  list.innerHTML = '';
+  list.append(h('button', { class: 'card new', onclick: create }, '+ Neue Präsentation'));
+  for (const p of items) {
+    list.append(h('div', { class: 'card pres' },
+      h('h3', {}, p.title),
+      h('div', { class: 'meta' },
+        h('span', {}, `Code ${formatCode(p.code)}`),
+        h('span', {}, plural(p.slideCount, 'Folie', 'Folien')),
+        h('span', {}, plural(p.interactiveCount, 'Frage', 'Fragen')),
+        p.audience ? h('span', {}, `👥 ${p.audience} online`) : null),
+      h('div', { class: 'meta' }, 'Geändert: ' + ago(p.updatedAt)),
+      h('div', { class: 'actions' },
+        h('a', { class: 'btn primary small', href: '/admin/present?id=' + p.id }, '▶ Präsentieren'),
+        h('a', { class: 'btn small', href: '/admin/edit?id=' + p.id }, 'Bearbeiten'),
+        h('a', { class: 'btn small', href: `/api/admin/presentations/${p.id}/export.csv` }, 'Ergebnisse (CSV)'),
+        h('button', { class: 'btn small ghost', title: 'Duplizieren', onclick: () => duplicate(p) }, 'Kopie'),
+        h('button', { class: 'btn small ghost danger', title: 'Löschen', onclick: () => remove(p) }, 'Löschen'))));
+  }
+}
+
+async function create() {
+  const title = prompt('Titel der Präsentation:', 'Meine Präsentation');
+  if (title === null) return;
+  const p = await api('POST', '/api/admin/presentations', { title });
+  location.href = '/admin/edit?id=' + p.id;
+}
+async function duplicate(p) { await api('POST', `/api/admin/presentations/${p.id}/duplicate`); toast('Kopie erstellt'); load(); }
+async function remove(p) {
+  if (!confirm(`„${p.title}“ wirklich löschen? Alle Ergebnisse gehen verloren.`)) return;
+  await api('DELETE', `/api/admin/presentations/${p.id}`);
+  load();
+}
+
+document.getElementById('newBtn').onclick = create;
+load().catch(e => toast(e.message));
+</script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nr3 – Anmelden</title>
+<link rel="icon" href="/static/favicon.svg">
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  body { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+  form { width: 100%; max-width: 380px; padding: 26px; }
+  h1 { font-size: 20px; margin-bottom: 6px; }
+  .err { color: var(--danger); min-height: 1.4em; margin-top: 8px; }
+</style>
+</head>
+<body>
+<form class="card" id="f">
+  <h1>Moderation</h1>
+  <p class="hint">Die Moderation ist direkt auf dem Rechner möglich, auf dem Nr3 läuft (<code>http://localhost:3000/admin/</code>). Von anderen Geräten nur mit Passwort.</p>
+  <label for="pw">Passwort</label>
+  <input type="password" id="pw" autocomplete="current-password" required>
+  <div class="err" id="err"></div>
+  <button class="btn primary" style="width:100%;margin-top:6px" type="submit">Anmelden</button>
+</form>
+<script src="/static/common.js"></script>
+<script>
+document.getElementById('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  try { await api('POST', '/api/login', { password: document.getElementById('pw').value }); location.href = '/admin/'; }
+  catch (ex) { document.getElementById('err').textContent = ex.message; }
+});
+</script>
+</body>
+</html>

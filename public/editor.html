@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nr3 – Editor</title>
+<link rel="icon" href="/static/favicon.svg">
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; }
+  header.top { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface); flex-wrap: wrap; }
+  header.top #title { max-width: 380px; font-weight: 700; font-size: 16px; border-color: transparent; background: transparent; }
+  header.top #title:hover { border-color: var(--border); }
+  header.top .spacer { flex: 1; }
+  header.top select { width: auto; }
+  #saveState { color: var(--muted); font-size: 13px; min-width: 90px; text-align: right; }
+
+  .layout { flex: 1; display: grid; grid-template-columns: 230px 1fr 330px; min-height: 0; }
+  aside.slides { border-right: 1px solid var(--border); overflow-y: auto; padding: 12px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+  aside.slides.dragover { outline: 3px dashed var(--accent); outline-offset: -6px; }
+  .thumb { display: grid; grid-template-columns: 22px 1fr; gap: 6px; align-items: start; cursor: pointer; border-radius: 8px; padding: 4px; border: 2px solid transparent; }
+  .thumb .num { font-size: 12px; color: var(--muted); text-align: right; padding-top: 2px; }
+  .thumb .stage { border-radius: 4px; box-shadow: 0 0 0 1px var(--border); pointer-events: none; }
+  .thumb.active { border-color: var(--accent); background: var(--accent-soft); }
+  .thumb.drag-before { box-shadow: 0 -3px 0 var(--accent); }
+  .thumb.drag-after { box-shadow: 0 3px 0 var(--accent); }
+  .thumb .t-type { grid-column: 2; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .add-row { display: flex; flex-direction: column; gap: 6px; position: sticky; bottom: 0; background: var(--surface); padding-top: 6px; }
+
+  section.preview { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; overflow: auto; min-width: 0; }
+  section.preview .stage { max-width: 1100px; border-radius: 8px; box-shadow: var(--shadow), 0 0 0 1px var(--border); }
+  section.preview .below { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+  aside.props { border-left: 1px solid var(--border); overflow-y: auto; padding: 16px 18px 40px; background: var(--surface); }
+  aside.props h2 { font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .opt-row { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
+  .opt-row input { flex: 1; }
+  .opt-row .dot { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .img-box { border: 1px dashed var(--border); border-radius: 8px; padding: 10px; text-align: center; }
+  .img-box img { max-width: 100%; max-height: 150px; display: block; margin: 0 auto 8px; border-radius: 4px; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+
+  .menu { position: fixed; z-index: 100; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; min-width: 240px; }
+  .menu button { display: flex; width: 100%; text-align: left; gap: 10px; padding: 8px 10px; border: 0; background: none; border-radius: 6px; cursor: pointer; align-items: center; }
+  .menu button:hover { background: var(--surface-2); }
+  .menu button small { display: block; color: var(--muted); font-size: 12px; }
+  .menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+
+  @media (max-width: 1000px) {
+    .layout { grid-template-columns: 1fr; grid-template-rows: auto auto auto; overflow-y: auto; }
+    aside.slides { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+    .thumb { min-width: 150px; }
+    .add-row { position: static; min-width: 170px; }
+    aside.props { border-left: 0; border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="btn ghost" href="/admin/" title="Zur Übersicht">← Übersicht</a>
+  <input id="title" type="text" aria-label="Titel der Präsentation">
+  <div class="spacer"></div>
+  <span id="saveState"></span>
+  <select id="theme" aria-label="Design">
+    <option value="light">Design: Hell</option>
+    <option value="dark">Design: Dunkel</option>
+    <option value="blue">Design: Blau</option>
+    <option value="green">Design: Grün</option>
+  </select>
+  <a class="btn primary" id="presentBtn">▶ Präsentieren</a>
+</header>
+<div class="layout">
+  <aside class="slides" id="slides"></aside>
+  <section class="preview">
+    <div class="stage" id="preview"></div>
+    <div class="below hint" id="previewHint"></div>
+  </section>
+  <aside class="props" id="props"></aside>
+</div>
+<input type="file" id="importFiles" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" multiple hidden>
+<input type="file" id="singleFile" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>
+
+<script src="/vendor/qrcode.js"></script>
+<script src="/static/common.js"></script>
+<script>
+'use strict';
+const id = new URLSearchParams(location.search).get('id');
+let pres = null;
+let current = 0;
+let joinUrl = location.origin;
+const preview = new SlideView(document.getElementById('preview'));
+const $ = s => document.querySelector(s);
+
+const DEFAULTS = {
+  content: () => ({ type: 'content', title: 'Neue Folie', text: '- Erster Punkt\n- Zweiter Punkt\n- Dritter Punkt' }),
+  image: () => ({ type: 'image', title: '', image: '' }),
+  choice: () => ({ type: 'choice', title: 'Welche Option bevorzugt ihr?', options: ['Option A', 'Option B', 'Option C'], multiple: false, chart: 'bars' }),
+  scale: () => ({ type: 'scale', title: 'Wie zufrieden seid ihr?', max: 5, minLabel: 'Gar nicht', maxLabel: 'Sehr' }),
+  wordcloud: () => ({ type: 'wordcloud', title: 'Beschreibt es in einem Wort', maxWords: 3 }),
+  open: () => ({ type: 'open', title: 'Was möchtet ihr uns mitgeben?', maxEntries: 3 }),
+  qa: () => ({ type: 'qa', title: 'Eure Fragen' }),
+};
+
+// ---------------- Speichern ----------------
+let saveTimer, saving = false, dirty = false;
+function changed(rebuildList = false) {
+  dirty = true;
+  $('#saveState').textContent = 'Ungespeichert …';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 600);
+  renderPreview();
+  if (rebuildList) renderList(); else updateThumb(current);
+}
+async function save() {
+  if (saving) { saveTimer = setTimeout(save, 300); return; }
+  saving = true; dirty = false;
+  $('#saveState').textContent = 'Speichert …';
+  try {
+    await api('PUT', '/api/admin/presentations/' + id, { title: pres.title, theme: pres.theme, slides: pres.slides });
+    $('#saveState').textContent = dirty ? 'Ungespeichert …' : 'Gespeichert ✓';
+  } catch (e) {
+    $('#saveState').textContent = 'Fehler!';
+    toast('Speichern fehlgeschlagen: ' + e.message);
+    dirty = true;
+  } finally { saving = false; }
+}
+window.addEventListener('beforeunload', e => { if (dirty || saving) { save(); e.preventDefault(); e.returnValue = ''; } });
+
+// ---------------- Folienliste ----------------
+const thumbViews = [];
+function renderList() {
+  const box = $('#slides');
+  box.innerHTML = '';
+  thumbViews.length = 0;
+  pres.slides.forEach((s, i) => {
+    const st = h('div', { class: 'stage' });
+    const el = h('div', { class: 'thumb' + (i === current ? ' active' : ''), draggable: 'true', title: 'Ziehen zum Verschieben' },
+      h('div', { class: 'num' }, i + 1), st, h('div', { class: 't-type' }, TYPE_INFO[s.type].icon + ' ' + TYPE_INFO[s.type].label));
+    el.addEventListener('click', () => select(i));
+    el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-slide', String(i)); e.dataTransfer.effectAllowed = 'move'; });
+    el.addEventListener('dragover', e => {
+      if (!e.dataTransfer.types.includes('text/x-slide')) return;
+      e.preventDefault();
+      const after = e.offsetY > el.offsetHeight / 2;
+      el.classList.toggle('drag-after', after); el.classList.toggle('drag-before', !after);
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('drag-after', 'drag-before'));
+    el.addEventListener('drop', e => {
+      const from = e.dataTransfer.getData('text/x-slide');
+      if (from === '') return;
+      e.preventDefault(); e.stopPropagation();
+      const after = el.classList.contains('drag-after');
+      el.classList.remove('drag-after', 'drag-before');
+      move(+from, i + (after ? 1 : 0));
+    });
+    box.append(el);
+    const v = new SlideView(st);
+    thumbViews.push(v);
+    renderInto(v, s);
+  });
+  const addBtn = h('button', { class: 'btn primary', onclick: e => addMenu(e.currentTarget) }, '+ Folie hinzufügen');
+  const impBtn = h('button', { class: 'btn', onclick: () => $('#importFiles').click(), title: 'PowerPoint-Folien importieren: In PowerPoint unter Datei → Exportieren als PNG speichern und hier alle Bilder auswählen (oder hierher ziehen)' }, '⇪ PowerPoint importieren');
+  box.append(h('div', { class: 'add-row' }, addBtn, impBtn));
+}
+function renderInto(view, s) {
+  view.render({ slide: s, theme: pres.theme, results: demoResults(s), code: pres.code, joinUrl, hideResults: false });
+}
+function updateThumb(i) { if (thumbViews[i] && pres.slides[i]) renderInto(thumbViews[i], pres.slides[i]); }
+
+function select(i) {
+  current = Math.max(0, Math.min(i, pres.slides.length - 1));
+  document.querySelectorAll('.thumb').forEach((t, j) => t.classList.toggle('active', j === current));
+  const t = document.querySelectorAll('.thumb')[current];
+  if (t) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  renderPreview();
+  renderProps();
+}
+function move(from, to) {
+  if (to > from) to--;
+  if (from === to) return;
+  const [s] = pres.slides.splice(from, 1);
+  pres.slides.splice(to, 0, s);
+  current = to;
+  changed(true);
+  renderProps();
+}
+function addSlide(type) {
+  const s = Object.assign(DEFAULTS[type](), { id: newSlideId() });
+  pres.slides.splice(current + 1, 0, s);
+  current = pres.slides.length === 1 ? 0 : current + 1;
+  changed(true);
+  select(current);
+}
+
+function addMenu(anchor) {
+  closeMenu();
+  const items = [
+    ['content', 'Titel, Text, Aufzählung, Bild'],
+    ['image', 'Ein Bild bildschirmfüllend (z. B. PowerPoint-Folie)'],
+    null,
+    ['choice', 'Multiple Choice mit Balken oder Kreis'],
+    ['scale', 'Bewertung von 1 bis 3–10'],
+    ['wordcloud', 'Begriffe sammeln'],
+    ['open', 'Freie Antworten als Pinnwand'],
+    ['qa', 'Publikum stellt Fragen & stimmt ab'],
+  ];
+  const menu = h('div', { class: 'menu', role: 'menu' }, items.map(it => it ? h('button', { role: 'menuitem', onclick: () => { closeMenu(); addSlide(it[0]); } },
+    h('span', { style: { fontSize: '20px' } }, TYPE_INFO[it[0]].icon), h('span', {}, TYPE_INFO[it[0]].label, h('small', {}, it[1]))) : h('hr')));
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  const mh = menu.offsetHeight;
+  menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 8) + 'px';
+  menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 6) + 'px';
+  setTimeout(() => document.addEventListener('click', closeMenu, { once: true }), 0);
+}
+function closeMenu() { document.querySelectorAll('.menu').forEach(m => m.remove()); }
+
+// ---------------- Vorschau ----------------
+function renderPreview() {
+  const s = pres.slides[current];
+  preview.render({ slide: s, theme: pres.theme, results: s ? demoResults(s) : null, code: pres.code, joinUrl, hideResults: false });
+  $('#previewHint').textContent = s && TYPE_INFO[s.type].interactive ? 'Vorschau mit Beispieldaten – im Präsentationsmodus erscheinen die echten Antworten live.' : '';
+}
+
+// ---------------- Eigenschaften ----------------
+function field(label, input, hint) { return [h('label', {}, label), input, hint ? h('div', { class: 'hint', style: { marginTop: '4px' } }, hint) : null].filter(Boolean); }
+function textInput(s, key, opts = {}) {
+  const el = h(opts.area ? 'textarea' : 'input', { type: 'text', placeholder: opts.placeholder || '', rows: opts.rows || null });
+  el.value = s[key] || '';
+  el.addEventListener('input', () => { s[key] = el.value; changed(); });
+  return el;
+}
+function checkbox(s, key, label) {
+  const cb = h('input', { type: 'checkbox' });
+  cb.checked = !!s[key];
+  cb.addEventListener('change', () => { s[key] = cb.checked; changed(); });
+  return h('label', { class: 'check' }, cb, label);
+}
+function selectInput(s, key, options, num) {
+  const el = h('select', {}, options.map(([v, l]) => h('option', { value: v }, l)));
+  el.value = String(s[key]);
+  el.addEventListener('change', () => { s[key] = num ? +el.value : el.value; changed(); });
+  return el;
+}
+
+function imageField(s) {
+  const box = h('div', { class: 'img-box' });
+  if (s.image) box.append(h('img', { src: s.image, alt: '' }));
+  box.append(h('button', { class: 'btn small', onclick: () => pickImage(url => { s.image = url; changed(); renderProps(); }) }, s.image ? 'Bild ersetzen' : 'Bild hochladen'));
+  if (s.image) box.append(' ', h('button', { class: 'btn small ghost danger', onclick: () => { s.image = ''; changed(); renderProps(); } }, 'Entfernen'));
+  return box;
+}
+
+function renderProps() {
+  const box = $('#props');
+  box.innerHTML = '';
+  const s = pres.slides[current];
+  if (!s) {
+    box.append(h('p', { class: 'hint' }, 'Noch keine Folien. Füge links eine Folie hinzu.'));
+    return;
+  }
+  const typeSel = h('select', {}, Object.entries(TYPE_INFO).map(([k, v]) => h('option', { value: k }, v.icon + ' ' + v.label)));
+  typeSel.value = s.type;
+  typeSel.addEventListener('change', () => {
+    const next = Object.assign(DEFAULTS[typeSel.value](), { id: s.id, title: s.title, image: s.image, notes: s.notes });
+    if (s.type !== typeSel.value && TYPE_INFO[s.type].interactive && !confirm('Typ ändern? Bisherige Antworten zu dieser Folie gehen verloren.')) { typeSel.value = s.type; return; }
+    next.id = newSlideId(); // neue ID → alte Antworten verfallen
+    pres.slides[current] = next;
+    changed(true); renderProps();
+  });
+
+  box.append(h('h2', {}, TYPE_INFO[s.type].icon, ' Folie ' + (current + 1)));
+  box.append(...field('Folientyp', typeSel));
+
+  const interactive = TYPE_INFO[s.type].interactive;
+  box.append(...field(interactive ? 'Frage' : s.type === 'image' ? 'Titel (wird dem Publikum angezeigt, optional)' : 'Titel', textInput(s, 'title', { placeholder: interactive ? 'Deine Frage …' : 'Titel' })));
+
+  if (s.type === 'content') {
+    box.append(...field('Text', textInput(s, 'text', { area: true, rows: 8 }), 'Zeilen mit „- “ werden Aufzählungspunkte. **fett**, _kursiv_.'));
+    box.append(...field('Bild (optional, erscheint rechts)', imageField(s)));
+  }
+  if (s.type === 'image') box.append(...field('Bild', imageField(s), 'Tipp: Bilder werden so groß wie möglich im 16:9-Format angezeigt.'));
+
+  if (s.type === 'choice') {
+    const optBox = h('div');
+    const renderOpts = () => {
+      optBox.innerHTML = '';
+      s.options.forEach((o, i) => {
+        const inp = h('input', { type: 'text', 'aria-label': 'Option ' + (i + 1) });
+        inp.value = o;
+        inp.addEventListener('input', () => { s.options[i] = inp.value; changed(); });
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter' && s.options.length < 12) { s.options.splice(i + 1, 0, ''); changed(); renderOpts(); optBox.querySelectorAll('input')[i + 1].focus(); } });
+        optBox.append(h('div', { class: 'opt-row' },
+          h('span', { class: 'dot', style: { background: ['#3b5bdb', '#f08c00', '#2f9e44', '#e64980', '#7048e8', '#1098ad', '#e8590c', '#5c940d'][i % 8] } }),
+          inp,
+          h('button', { class: 'btn small ghost', title: 'Nach oben', disabled: i === 0, onclick: () => { [s.options[i - 1], s.options[i]] = [s.options[i], s.options[i - 1]]; changed(); renderOpts(); } }, '↑'),
+          h('button', { class: 'btn small ghost danger', title: 'Entfernen', disabled: s.options.length <= 2, onclick: () => { s.options.splice(i, 1); changed(); renderOpts(); } }, '✕')));
+      });
+      if (s.options.length < 12) optBox.append(h('button', { class: 'btn small', onclick: () => { s.options.push(''); changed(); renderOpts(); optBox.querySelectorAll('input')[s.options.length - 1].focus(); } }, '+ Option'));
+    };
+    renderOpts();
+    box.append(...field('Antwortmöglichkeiten', optBox));
+    box.append(...field('Darstellung', selectInput(s, 'chart', [['bars', 'Balkendiagramm'], ['donut', 'Kreisdiagramm']])));
+    box.append(h('div', { style: { marginTop: '12px' } }, checkbox(s, 'multiple', 'Mehrfachauswahl erlauben')));
+  }
+  if (s.type === 'scale') {
+    box.append(...field('Skala bis', selectInput(s, 'max', [3, 4, 5, 6, 7, 10].map(n => [n, '1 – ' + n]), true)));
+    box.append(h('div', { class: 'row' }, h('div', {}, ...field('Beschriftung links', textInput(s, 'minLabel'))), h('div', {}, ...field('Beschriftung rechts', textInput(s, 'maxLabel')))));
+  }
+  if (s.type === 'wordcloud') box.append(...field('Wörter pro Person', selectInput(s, 'maxWords', [1, 2, 3, 4, 5].map(n => [n, String(n)]), true)));
+  if (s.type === 'open') box.append(...field('Antworten pro Person', selectInput(s, 'maxEntries', [1, 2, 3, 5, 10].map(n => [n, String(n)]), true)));
+  if (s.type === 'qa') box.append(h('p', { class: 'hint' }, 'Teilnehmende stellen anonym Fragen und können Fragen anderer hochvoten. Du kannst Fragen als beantwortet markieren oder entfernen.'));
+
+  if (interactive && s.type !== 'qa') {
+    box.append(h('div', { style: { marginTop: '14px' } }, checkbox(s, 'hideResults', 'Ergebnisse erst auf Knopfdruck zeigen')));
+    box.append(h('div', { class: 'hint' }, 'Im Präsentationsmodus mit Taste R aufdecken – gut für Quiz-Fragen.'));
+  }
+
+  box.append(...field('Notizen für dich (nur in der Moderation sichtbar)', textInput(s, 'notes', { area: true, rows: 3 })));
+
+  box.append(h('div', { class: 'row', style: { marginTop: '22px' } },
+    h('button', { class: 'btn', onclick: () => { const c = JSON.parse(JSON.stringify(s)); c.id = newSlideId(); pres.slides.splice(current + 1, 0, c); current++; changed(true); select(current); } }, 'Duplizieren'),
+    h('button', { class: 'btn danger', onclick: () => {
+      if (!confirm('Folie löschen?')) return;
+      pres.slides.splice(current, 1); current = Math.max(0, current - 1); changed(true); select(current);
+    } }, 'Löschen')));
+}
+
+// ---------------- Bilder ----------------
+async function upload(file) {
+  return (await api('POST', '/api/admin/upload', file, { raw: true, headers: { 'Content-Type': file.type || 'application/octet-stream' } })).url;
+}
+let pickCb = null;
+function pickImage(cb) { pickCb = cb; $('#singleFile').value = ''; $('#singleFile').click(); }
+$('#singleFile').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f || !pickCb) return;
+  try { pickCb(await upload(f)); } catch (err) { toast(err.message); }
+});
+
+async function importImages(files) {
+  files = [...files].filter(f => f.type.startsWith('image/')).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+  if (!files.length) return;
+  let at = pres.slides.length ? current + 1 : 0;
+  const start = at;
+  for (let i = 0; i < files.length; i++) {
+    $('#saveState').textContent = `Lade ${i + 1}/${files.length} …`;
+    try {
+      const url = await upload(files[i]);
+      pres.slides.splice(at++, 0, { id: newSlideId(), type: 'image', title: '', image: url });
+    } catch (err) { toast(files[i].name + ': ' + err.message); }
+  }
+  current = Math.min(start, pres.slides.length - 1);
+  changed(true);
+  select(current);
+  toast(plural(at - start, 'Folie', 'Folien') + ' importiert');
+}
+$('#importFiles').addEventListener('change', e => { importImages(e.target.files); e.target.value = ''; });
+const slidesBox = $('#slides');
+slidesBox.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); slidesBox.classList.add('dragover'); } });
+slidesBox.addEventListener('dragleave', e => { if (e.target === slidesBox) slidesBox.classList.remove('dragover'); });
+slidesBox.addEventListener('drop', e => { slidesBox.classList.remove('dragover'); if (e.dataTransfer.files.length) { e.preventDefault(); importImages(e.dataTransfer.files); } });
+
+// ---------------- Kopfzeile ----------------
+$('#title').addEventListener('input', e => { pres.title = e.target.value; document.title = 'Nr3 – ' + pres.title; changed(); });
+$('#theme').addEventListener('change', e => { pres.theme = e.target.value; changed(true); });
+$('#presentBtn').addEventListener('click', async e => {
+  e.preventDefault();
+  clearTimeout(saveTimer);
+  await save();
+  location.href = `/admin/present?id=${id}&start=${current}`;
+});
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select')) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); select(current + 1); }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); select(current - 1); }
+});
+
+(async () => {
+  try {
+    const [p, info] = await Promise.all([api('GET', '/api/admin/presentations/' + id), api('GET', '/api/admin/info')]);
+    pres = p;
+    joinUrl = info.joinUrls[0];
+    $('#title').value = pres.title;
+    $('#theme').value = pres.theme;
+    document.title = 'Nr3 – ' + pres.title;
+    $('#presentBtn').href = '/admin/present?id=' + id;
+    renderList();
+    select(0);
+    $('#saveState').textContent = 'Gespeichert ✓';
+  } catch (e) {
+    document.body.innerHTML = '<p style="padding:40px">Präsentation nicht gefunden. <a href="/admin/">Zur Übersicht</a></p>';
+  }
+})();
+</script>
+</body>
+</html>
