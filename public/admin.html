@@ -21,7 +21,10 @@
   .pres .meta { color: var(--muted); font-size: 13px; display: flex; gap: 12px; flex-wrap: wrap; }
   .pres .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 8px; }
   .new { border: 2px dashed var(--border); background: transparent; box-shadow: none; display: flex; align-items: center; justify-content: center; min-height: 160px; cursor: pointer; color: var(--muted); font-size: 16px; font-weight: 600; border-radius: var(--radius); }
-  .new:hover { border-color: var(--accent); color: var(--accent); }
+  .new:hover, .new.drop { border-color: var(--accent); color: var(--accent); }
+  .new-col { display: grid; gap: 12px; }
+  .new-col .new { min-height: 74px; }
+  body.dragging main::after { content: 'PowerPoint hier loslassen'; position: fixed; inset: 12px; border: 3px dashed var(--accent); border-radius: 16px; background: color-mix(in srgb, var(--accent-soft) 80%, transparent); display: grid; place-items: center; font-size: 22px; font-weight: 700; color: var(--accent); pointer-events: none; z-index: 50; }
   .help { margin-top: 40px; padding: 20px 24px; }
   .help h2 { font-size: 17px; margin-bottom: 10px; }
   .help ol { margin: 0; padding-left: 20px; }
@@ -33,8 +36,10 @@
 <header class="top">
   <div class="logo">Nr3 <span>for PowerPoint</span></div>
   <div class="spacer"></div>
+  <button class="btn" id="pptBtn" title="PowerPoint-Datei (.pptx) hochladen – oder einfach ins Fenster ziehen">⇪ PowerPoint hochladen</button>
   <button class="btn primary" id="newBtn">+ Neue Präsentation</button>
 </header>
+<input type="file" id="pptFile" accept=".pptx,.pptm,.ppsx,.ppsm,.ppt,.pps,.odp" hidden>
 <main>
   <div class="card join-info">
     <div><b>Teilnehmer-Link</b><div class="hint">Alle im gleichen Netz können hier mitmachen:</div></div>
@@ -46,7 +51,7 @@
     <h2>So funktioniert's</h2>
     <ol>
       <li><b>Präsentation anlegen</b> und Folien hinzufügen: Text, Bilder, Abstimmungen, Skalen, Wortwolken, Freitext oder Fragen (Q&amp;A).</li>
-      <li><b>Vorhandene PowerPoint nutzen:</b> In PowerPoint <i>Datei → Exportieren → Dateityp ändern → PNG</i> wählen, „Alle Folien“ exportieren und die Bilder im Editor über „PowerPoint importieren“ hochladen (oder in die Folienliste ziehen). Danach Abstimmungen dazwischen einfügen.</li>
+      <li><b>Vorhandene PowerPoint nutzen:</b> Auf <i>„PowerPoint hochladen“</i> klicken oder die <code>.pptx</code>-Datei einfach ins Fenster ziehen. Die Folien werden übernommen (inkl. Notizen) – danach im Editor Abstimmungen dazwischen einfügen. Im Editor fügt „PowerPoint einfügen“ weitere Dateien an der gewählten Stelle ein.</li>
       <li><b>Präsentieren</b> klicken, mit <kbd>F</kbd> auf Vollbild schalten und mit den Pfeiltasten oder dem Presenter blättern.</li>
       <li>Das Publikum scannt den <b>QR-Code</b> oder öffnet den Teilnehmer-Link und gibt den <b>Code</b> ein.</li>
       <li>Ergebnisse jederzeit als <b>CSV (Excel)</b> herunterladen.</li>
@@ -71,7 +76,9 @@ async function load() {
   info.joinUrls.forEach(u => urls.append(h('code', {}, u)));
 
   list.innerHTML = '';
-  list.append(h('button', { class: 'card new', onclick: create }, '+ Neue Präsentation'));
+  list.append(h('div', { class: 'new-col' },
+    h('button', { class: 'card new', onclick: () => $('pptFile').click() }, '⇪ PowerPoint hochladen'),
+    h('button', { class: 'card new', onclick: create }, '+ Leere Präsentation')));
   for (const p of items) {
     list.append(h('div', { class: 'card pres' },
       h('h3', {}, p.title),
@@ -103,7 +110,45 @@ async function remove(p) {
   load();
 }
 
-document.getElementById('newBtn').onclick = create;
+const $ = id => document.getElementById(id);
+$('newBtn').onclick = create;
+$('pptBtn').onclick = () => $('pptFile').click();
+$('pptFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) fromPowerPoint(f); });
+
+async function fromPowerPoint(file) {
+  if (!isPowerPoint(file)) { toast('Bitte eine PowerPoint-Datei (.pptx) wählen.'); return; }
+  const overlay = busyOverlay('PowerPoint wird hochgeladen …');
+  let created = null;
+  try {
+    const result = await uploadPowerPoint(file, overlay);
+    if (!result.slides.length) throw new Error('Die Datei enthält keine (sichtbaren) Folien.');
+    overlay.set('Präsentation wird angelegt …', '');
+    const title = result.title || file.name.replace(PPT_RE, '');
+    created = await api('POST', '/api/admin/presentations', { title, empty: true });
+    await api('PUT', '/api/admin/presentations/' + created.id, { slides: result.slides });
+    try {
+      const warn = !!(result.warnings && result.warnings.length);
+      sessionStorage.setItem('nr3importNotice', JSON.stringify({ warn, text: [importSummary(result) + '. Füge jetzt über „+ Folie hinzufügen“ Abstimmungen ein.'].concat(result.warnings || []).join(' ') }));
+    } catch { /* ohne Speicher */ }
+    location.href = '/admin/edit?id=' + created.id;
+  } catch (e) {
+    overlay.close();
+    if (created) api('DELETE', '/api/admin/presentations/' + created.id).catch(() => {});
+    toast(e.message);
+  }
+}
+
+// PowerPoint-Datei ins Fenster ziehen
+let dragDepth = 0;
+document.addEventListener('dragenter', e => { if (e.dataTransfer.types.includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
+document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+document.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  dragDepth = 0; document.body.classList.remove('dragging');
+  if (!e.dataTransfer.files.length) return;
+  e.preventDefault();
+  fromPowerPoint(e.dataTransfer.files[0]);
+});
 load().catch(e => toast(e.message));
 </script>
 </body>

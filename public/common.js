@@ -411,3 +411,56 @@ function demoResults(slide) {
   }
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// PowerPoint-Import
+// ---------------------------------------------------------------------------
+
+const PPT_RE = /\.(pptx|pptm|ppsx|ppsm|ppt|pps|odp)$/i;
+const PPT_ACCEPT = '.pptx,.pptm,.ppsx,.ppsm,.ppt,.pps,.odp';
+const isPowerPoint = f => PPT_RE.test(f.name || '');
+
+/** Overlay mit Fortschrittsanzeige */
+function busyOverlay(text) {
+  const label = h('div', { class: 'busy-text' }, text);
+  const sub = h('div', { class: 'busy-sub' });
+  const bar = h('div', { class: 'busy-bar' }, h('i'));
+  const el = h('div', { class: 'busy', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'busy-box card' }, h('div', { class: 'spinner' }), label, bar, sub));
+  document.body.append(el);
+  return {
+    set(t, s) { label.textContent = t; if (s !== undefined) sub.textContent = s; },
+    progress(frac) { bar.classList.toggle('indeterminate', frac == null); bar.firstChild.style.width = frac == null ? '' : Math.round(frac * 100) + '%'; },
+    close() { el.remove(); },
+  };
+}
+
+/** Lädt eine PowerPoint-Datei hoch und liefert die umgewandelten Folien. */
+function uploadPowerPoint(file, overlay) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/admin/import-pptx');
+    xhr.setRequestHeader('X-Nr3', '1');
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = e => {
+      if (!overlay) return;
+      if (e.lengthComputable && e.loaded < e.total) { overlay.set('PowerPoint wird hochgeladen …', file.name); overlay.progress(e.loaded / e.total); }
+      else { overlay.set('Folien werden umgewandelt …', 'Das kann bei großen Präsentationen eine Minute dauern.'); overlay.progress(null); }
+    };
+    xhr.upload.onload = () => { if (overlay) { overlay.set('Folien werden umgewandelt …', 'Das kann bei großen Präsentationen eine Minute dauern.'); overlay.progress(null); } };
+    xhr.onload = () => {
+      let data = null;
+      try { data = JSON.parse(xhr.responseText); } catch { /* leer */ }
+      if (xhr.status === 401) { location.href = '/admin/login'; return; }
+      if (xhr.status >= 200 && xhr.status < 300 && data) resolve(data);
+      else reject(new Error((data && data.error) || `Import fehlgeschlagen (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error('Verbindung zum Server unterbrochen.'));
+    xhr.send(file);
+  });
+}
+
+function importSummary(result) {
+  const how = { powerpoint: 'mit PowerPoint umgewandelt', libreoffice: 'mit LibreOffice umgewandelt', text: 'Texte & Bilder übernommen' }[result.method] || '';
+  return `${plural(result.slides.length, 'Folie', 'Folien')} importiert (${how})`;
+}

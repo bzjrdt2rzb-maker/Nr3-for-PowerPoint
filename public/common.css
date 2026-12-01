@@ -202,3 +202,17 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 
 @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .stage *, .stage { animation: none !important; transition: none !important; } }
+
+/* Import-Fortschritt */
+.busy { position: fixed; inset: 0; background: rgba(10, 12, 20, .45); z-index: 500; display: grid; place-items: center; padding: 16px; }
+.busy-box { padding: 26px 30px; width: min(420px, 100%); text-align: center; }
+.busy-text { font-weight: 700; font-size: 16px; margin-top: 12px; }
+.busy-sub { color: var(--muted); font-size: 13px; margin-top: 6px; min-height: 1.4em; overflow-wrap: anywhere; }
+.busy-bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin-top: 14px; position: relative; }
+.busy-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.busy-bar.indeterminate i { width: 35%; position: absolute; animation: slide 1.2s ease-in-out infinite; }
+@keyframes slide { from { left: -35%; } to { left: 100%; } }
+.spinner { width: 34px; height: 34px; border-radius: 50%; border: 4px solid var(--surface-2); border-top-color: var(--accent); margin: 0 auto; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.notice { background: #fff4e0; color: #6b4500; border: 1px solid #f5d199; border-radius: 8px; padding: 10px 14px; font-size: 13px; margin: 10px 0; }
+@media (prefers-color-scheme: dark) { .notice { background: #3a2c12; color: #ffd8a1; border-color: #6b4f1d; } }

@@ -21,7 +21,7 @@ Außerdem:
 - **Ergebnisse live**, ohne Neuladen
 - **Ergebnisse verbergen** bis zum Aufdecken (gut für Quiz-Fragen)
 - **Abstimmung schließen**, Antworten zurücksetzen, unpassende Beiträge entfernen
-- **PowerPoint-Folien importieren** (als Bilder) und Fragen dazwischen einfügen
+- **PowerPoint-Datei (.pptx) hochladen** – Folien inkl. Notizen übernehmen und Fragen dazwischen einfügen
 - **Export als CSV** (öffnet direkt in Excel)
 - 4 Designs (Hell, Dunkel, Blau, Grün), Notizen für die Moderation
 - Mehrere Präsentations-Fenster bleiben synchron (z. B. Beamer + Laptop)
@@ -49,10 +49,9 @@ Diese Adresse steht auch automatisch auf jeder Frage-Folie, zusammen mit dem QR-
 ## Bedienung
 
 1. **Neue Präsentation** anlegen, Folien hinzufügen. Alles wird automatisch gespeichert.
-2. **Vorhandene PowerPoint verwenden:** In PowerPoint *Datei → Exportieren → Dateityp ändern → PNG* → „Alle Folien“.
-   Im Editor auf **„PowerPoint importieren“** klicken und alle Bilder auswählen (oder in die Folienliste ziehen).
-   Die Reihenfolge (Folie1, Folie2 … Folie10) wird automatisch richtig sortiert.
-   Dann Abstimmungen an passender Stelle einfügen.
+2. **Vorhandene PowerPoint verwenden:** In der Übersicht auf **„⇪ PowerPoint hochladen“** klicken
+   oder die `.pptx`-Datei einfach ins Fenster ziehen. Im Editor fügt **„⇪ PowerPoint einfügen“**
+   eine weitere Datei (oder Bilder) hinter der gewählten Folie ein. Danach Abstimmungen dazwischen setzen.
 3. **▶ Präsentieren** – Tastenkürzel:
 
 | Taste | Aktion |
@@ -69,6 +68,24 @@ Diese Adresse steht auch automatisch auf jeder Frage-Folie, zusammen mit dem QR-
 
 Beiträge in Wortwolke, Freitext und Q&A lassen sich in der Präsentation per Maus entfernen
 (Wort anklicken bzw. ✕ beim Überfahren), Fragen mit ✓ als beantwortet markieren.
+
+### Wie wird die PowerPoint umgewandelt?
+
+Nr3 wählt automatisch den besten verfügbaren Weg:
+
+| Weg | Voraussetzung | Ergebnis |
+|---|---|---|
+| **PowerPoint** | Windows mit installiertem PowerPoint | Folien sehen exakt aus wie das Original (PowerPoint exportiert sie im Hintergrund als Bilder) |
+| **LibreOffice** | LibreOffice + `pdftoppm` (Poppler) installiert | Sehr nah am Original |
+| **Text & Bilder** | – (funktioniert immer bei `.pptx`) | Titel, Aufzählungen, Tabellen und Bilder werden als **bearbeitbare** Folien übernommen; Design weicht ab |
+
+In allen Fällen werden **Sprechernotizen** übernommen (Taste `N` im Präsentationsmodus) und **ausgeblendete Folien** übersprungen.
+Animationen und Videos werden nicht übernommen – jede Folie erscheint im Endzustand.
+Alte `.ppt`-Dateien funktionieren nur über PowerPoint oder LibreOffice; sonst bitte in PowerPoint als `.pptx` speichern.
+
+Mit `PPT_CONVERTER=powerpoint|libreoffice|text` lässt sich ein Weg fest einstellen.
+
+Alternativ geht immer: In PowerPoint *Datei → Exportieren → PNG* und die Bilder hochladen.
 
 ### Zusammen mit PowerPoint präsentieren
 
@@ -100,9 +117,11 @@ und bette `http://localhost:3000/admin/present?id=<ID>&embed=1` ein (die ID steh
 | `ADMIN_PASSWORD` | – | Erlaubt Moderation von anderen Geräten |
 | `PUBLIC_URL` | automatisch | Adresse für QR-Code/Teilnehmer-Link, falls die automatische Erkennung die falsche IP wählt, z. B. `http://10.1.2.3:3000` |
 | `DATA_DIR` | `./data` | Speicherort der Daten |
+| `PPT_CONVERTER` | `auto` | PowerPoint-Umwandlung: `auto`, `powerpoint`, `libreoffice` oder `text` |
 
 ## Technik
 
 - `server.js` – Node.js-Server ohne Abhängigkeiten (HTTP + Server-Sent Events für Live-Updates)
+- `pptx.js` – PowerPoint-Import (eigener ZIP/XML-Leser, Umwandlung über PowerPoint oder LibreOffice)
 - `public/` – Oberflächen: Moderation (`admin.html`, `editor.html`, `present.html`) und Teilnehmer (`join.html`)
 - `public/vendor/qrcode.js` – QR-Code-Generator von Kazuhiko Arase (MIT-Lizenz)

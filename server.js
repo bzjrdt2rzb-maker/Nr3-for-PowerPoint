@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { importPresentation } = require('./pptx');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -21,9 +22,11 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data
 const PRES_DIR = path.join(DATA_DIR, 'presentations');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const TMP_DIR = path.join(DATA_DIR, 'tmp');
 
 const MAX_JSON = 2 * 1024 * 1024;
 const MAX_UPLOAD = 25 * 1024 * 1024;
+const MAX_PPT = 500 * 1024 * 1024;
 const MAX_TEXT = 280;
 const MAX_WORD = 30;
 
@@ -32,6 +35,8 @@ const INTERACTIVE = ['choice', 'scale', 'wordcloud', 'open', 'qa'];
 
 fs.mkdirSync(PRES_DIR, { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+fs.rmSync(TMP_DIR, { recursive: true, force: true });
+fs.mkdirSync(TMP_DIR, { recursive: true });
 
 // ---------------------------------------------------------------------------
 // Persistenz
@@ -159,14 +164,14 @@ function normalizePresentation(p) {
   return p;
 }
 
-function createPresentation(title) {
+function createPresentation(title, empty) {
   const p = normalizePresentation({
     id: newId(12),
     title: str(title, 200) || 'Neue Präsentation',
     code: newJoinCode(),
     createdAt: Date.now(),
     theme: 'light',
-    slides: [
+    slides: empty ? [] : [
       { type: 'content', title: str(title, 200) || 'Willkommen!', text: 'Macht mit: Handy zücken und QR-Code scannen.' },
       { type: 'choice', title: 'Wie geht es euch heute?', options: ['Super', 'Gut', 'Geht so', 'Brauche Kaffee'] },
       { type: 'wordcloud', title: 'Was erwartet ihr von diesem Termin?' },
@@ -447,6 +452,21 @@ function readBody(req, limit) {
   });
 }
 
+function saveBodyToFile(req, file, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const out = fs.createWriteStream(file);
+    req.on('data', c => {
+      size += c.length;
+      if (size > limit) { req.unpipe(out); out.destroy(); req.destroy(); reject(Object.assign(new Error('Datei zu groß'), { status: 413 })); }
+    });
+    req.pipe(out);
+    out.on('finish', () => resolve(size));
+    out.on('error', reject);
+    req.on('error', reject);
+  });
+}
+
 async function readJson(req) {
   const buf = await readBody(req, MAX_JSON);
   if (!buf.length) return {};
@@ -706,12 +726,29 @@ async function route(req, res) {
     return json(res, 200, { url: '/uploads/' + name });
   }
 
+  if (resource === 'import-pptx' && method === 'POST') {
+    let name = 'praesentation.pptx';
+    try { name = decodeURIComponent(req.headers['x-filename'] || name); } catch { /* Standardname */ }
+    if (!/\.(pptx|pptm|ppsx|ppsm|ppt|pps|odp)$/i.test(name)) return json(res, 415, { error: 'Bitte eine PowerPoint-Datei (.pptx) wählen.' });
+    const tmp = path.join(TMP_DIR, newId(16) + path.extname(name).toLowerCase());
+    try {
+      const size = await saveBodyToFile(req, tmp, MAX_PPT);
+      if (!size) return json(res, 400, { error: 'Leere Datei' });
+      const started = Date.now();
+      const result = await importPresentation(tmp, name, { tmpDir: TMP_DIR, uploadDir: UPLOAD_DIR, log: m => console.log('  [Import] ' + m) });
+      console.log(`  [Import] ${name}: ${result.slides.length} Folien über "${result.method}" in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+      return json(res, 200, Object.assign(result, { fileName: name }));
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  }
+
   if (resource === 'presentations') {
     if (!id) {
       if (method === 'GET') return json(res, 200, [...presentations.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).map(summary));
       if (method === 'POST') {
         const body = await readJson(req);
-        return json(res, 200, fullPresentation(createPresentation(body.title)));
+        return json(res, 200, fullPresentation(createPresentation(body.title, !!body.empty)));
       }
     }
     const p = presentations.get(id);
