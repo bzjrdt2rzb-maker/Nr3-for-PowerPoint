@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nr3 – Systemcheck</title>
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/common.css">
+<style>
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 22px; margin-bottom: 6px; }
+  .checks { margin: 18px 0; padding: 6px 0; }
+  .row { display: grid; grid-template-columns: 30px 1fr; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .row:last-child { border-bottom: 0; }
+  .row .st { font-size: 18px; line-height: 1.3; }
+  .row .t { font-weight: 600; }
+  .row .d { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .file-test { padding: 16px; margin-top: 18px; }
+  .file-test h2 { font-size: 16px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <a href="studio.html" class="btn ghost small">← Studio</a>
+  <h1 style="margin-top:12px">Systemcheck</h1>
+  <p class="hint">Prüft, ob dieser Browser alles kann, was Nr3 braucht. Bei Problemen: „Ergebnis kopieren“ und weitergeben – oder einen Screenshot machen.</p>
+  <div class="card checks" id="checks"></div>
+  <div class="actions">
+    <button class="btn" id="again">Erneut prüfen</button>
+    <button class="btn primary" id="copy">Ergebnis kopieren</button>
+  </div>
+  <div class="card file-test">
+    <h2>Datei testen</h2>
+    <p class="hint">Wähle deine PowerPoint (.pptx) oder PDF aus. Sie wird nur geprüft, nicht gespeichert.</p>
+    <button class="btn" id="pick">Datei auswählen …</button>
+    <input type="file" id="file" hidden>
+  </div>
+</main>
+<script src="vendor/fflate.min.js"></script>
+<script src="vendor/peerjs.min.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/store.js"></script>
+<script src="assets/import.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const results = [];
+
+function row(title) {
+  const st = h('div', { class: 'st' }, '⏳');
+  const d = h('div', { class: 'd' }, 'wird geprüft …');
+  const el = h('div', { class: 'row' }, st, h('div', {}, h('div', { class: 't' }, title), d));
+  $('checks').append(el);
+  const r = { title, status: '…', detail: '' };
+  results.push(r);
+  return (status, detail) => {
+    st.textContent = { ok: '✅', warn: '⚠️', fail: '❌', info: 'ℹ️' }[status];
+    d.textContent = detail;
+    r.status = status; r.detail = detail;
+  };
+}
+
+const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+
+async function run() {
+  $('checks').innerHTML = '';
+  results.length = 0;
+
+  row('Browser')('info', navigator.userAgent);
+
+  const sec = row('Sichere Verbindung (HTTPS)');
+  sec(window.isSecureContext ? 'ok' : 'warn', window.isSecureContext ? 'ja' : 'Nein – manche Funktionen sind eingeschränkt. Bitte über https:// öffnen.');
+
+  const idb = row('Speicher im Browser');
+  try {
+    await withTimeout((async () => {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('nr3-check', 1); r.onupgradeneeded = () => r.result.createObjectStore('t'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      const buf = new Uint8Array([1, 2, 3, 4]).buffer;
+      await new Promise((res, rej) => { const t = db.transaction('t', 'readwrite'); t.objectStore('t').put({ data: buf }, 'x'); t.oncomplete = res; t.onerror = () => rej(t.error); });
+      const got = await new Promise((res, rej) => { const q = db.transaction('t').objectStore('t').get('x'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+      db.close();
+      indexedDB.deleteDatabase('nr3-check');
+      if (!got || new Uint8Array(got.data)[3] !== 4) throw new Error('Gelesene Daten stimmen nicht');
+    })(), 8000, 'Zeitüberschreitung');
+    let detail = 'funktioniert';
+    if (navigator.storage && navigator.storage.estimate) {
+      const e = await navigator.storage.estimate();
+      if (e.quota) detail += ` · frei ca. ${Math.round((e.quota - (e.usage || 0)) / 1048576)} MB`;
+    }
+    idb('ok', detail);
+  } catch (e) { idb('fail', 'Nicht verfügbar: ' + describeError(e) + '\nPräsentationen können nicht gespeichert werden. Kein privates Fenster verwenden.'); }
+
+  const zip = row('PowerPoint (.pptx) lesen');
+  try {
+    const data = new TextEncoder().encode('Nr3 '.repeat(100));
+    const back = window.fflate.inflateSync(window.fflate.deflateSync(data));
+    if (back.length !== data.length) throw new Error('Entpacken fehlerhaft');
+    zip('ok', 'funktioniert');
+  } catch (e) { zip('fail', describeError(e)); }
+
+  const pdf = row('PDF lesen');
+  try {
+    const lib = await withTimeout(loadPdfJs(), 15000, 'PDF-Bibliothek lädt nicht');
+    pdf('ok', 'funktioniert (pdf.js ' + (lib.version || '') + ')');
+  } catch (e) { pdf('fail', describeError(e)); }
+
+  const cvs = row('Folien als Bild erzeugen');
+  try {
+    const c = document.createElement('canvas'); c.width = 1920; c.height = 1080;
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#3b5bdb'; ctx.fillRect(0, 0, 1920, 1080);
+    const b = await canvasToBlob(c);
+    cvs(b && b.size ? 'ok' : 'fail', b && b.size ? 'funktioniert' : 'kein Bild erzeugt');
+  } catch (e) { cvs('fail', describeError(e)); }
+
+  const rtc = row('Live-Verbindung (WebRTC)');
+  if (!window.RTCPeerConnection) rtc('fail', 'Dieser Browser unterstützt keine direkten Verbindungen.');
+  else rtc('ok', 'wird unterstützt');
+
+  const peer = row('Raum-Vermittlung (PeerJS)');
+  try {
+    await withTimeout(new Promise((res, rej) => {
+      const p = new window.Peer(peerOptions());
+      p.on('open', () => { p.destroy(); res(); });
+      p.on('error', e => { p.destroy(); rej(new Error(e.type || e.message)); });
+    }), 12000, 'keine Antwort');
+    peer('ok', 'erreichbar');
+  } catch (e) { peer('fail', 'Nicht erreichbar (' + e.message + '). Evtl. blockiert das Netzwerk (Firmen-Firewall). Ohne Vermittlung kann kein Raum geöffnet werden.'); }
+}
+
+$('again').onclick = run;
+$('copy').onclick = async () => {
+  const text = 'Nr3 Systemcheck\n' + results.map(r => `${r.status === 'ok' ? 'OK' : r.status.toUpperCase()} – ${r.title}: ${r.detail}`).join('\n');
+  try { await navigator.clipboard.writeText(text); toast('Kopiert'); } catch { showError('Ergebnis', text); }
+};
+
+$('pick').onclick = () => $('file').click();
+$('file').setAttribute('accept', IMPORT_ACCEPT);
+$('file').addEventListener('change', async e => {
+  const input = e.target, files = [...input.files];
+  if (!files.length) return;
+  const f = files[0];
+  const r = row('Datei: ' + f.name);
+  r('info', `Typ: ${f.type || '(leer)'} · Größe: ${(f.size / 1048576).toFixed(2)} MB · wird geprüft …`);
+  const overlay = busyOverlay('Datei wird geprüft …');
+  try {
+    const res = await importFiles([f], overlay);
+    const ok = res.slides.length > 0;
+    r(ok ? 'ok' : 'fail', `Typ: ${f.type || '(leer)'} · Größe: ${(f.size / 1048576).toFixed(2)} MB\n` +
+      (ok ? res.messages.join(' · ') : '') + (res.errors.length ? '\n' + importErrorText(res) : '') + (res.warnings.length ? '\nHinweis: ' + res.warnings.join(' ') : ''));
+  } catch (err) {
+    r('fail', describeError(err));
+  } finally {
+    overlay.close();
+    input.value = '';
+    try { await Store.gcImages(); } catch { /* egal */ }
+  }
+  r && window.scrollTo(0, document.body.scrollHeight);
+});
+
+run();
+</script>
+</body>
+</html>

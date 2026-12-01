@@ -17,7 +17,10 @@ const Store = (() => {
   function db() {
     if (!dbPromise) {
       dbPromise = new Promise((resolve, reject) => {
-        const req = indexedDB.open('nr3', 1);
+        if (!window.indexedDB) { reject(new Error('Dieser Browser erlaubt keinen Speicher für Webseiten (privater Modus oder Einstellungen). Bitte in einem normalen Browserfenster öffnen.')); return; }
+        let req;
+        try { req = indexedDB.open('nr3', 1); } catch (e) { reject(new Error('Browser-Speicher nicht verfügbar: ' + e.message)); return; }
+        req.onblocked = () => reject(new Error('Der Browser-Speicher ist gerade blockiert. Bitte andere Nr3-Tabs schließen und neu laden.'));
         req.onupgradeneeded = () => {
           const d = req.result;
           d.createObjectStore('presentations', { keyPath: 'id' });
@@ -25,8 +28,9 @@ const Store = (() => {
           d.createObjectStore('images', { keyPath: 'ref' });
         };
         req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(new Error('Browser-Speicher nicht verfügbar (privates Fenster?).'));
+        req.onerror = () => reject(new Error('Browser-Speicher nicht verfügbar (privates Fenster?). ' + ((req.error && req.error.message) || '')));
       });
+      dbPromise.catch(() => { dbPromise = null; });
     }
     return dbPromise;
   }
@@ -93,26 +97,32 @@ const Store = (() => {
 
   // ---------------- Bilder ----------------
   const urls = new Map();
-  async function putImage(blob) {
-    const buf = await blob.arrayBuffer();
-    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buf)).slice(0, 12), b => b.toString(16).padStart(2, '0')).join('');
-    const ref = 'idb:' + hash;
-    await tx('images', 'readwrite', s => req(s.put({ ref, blob })));
-    if (!urls.has(ref)) urls.set(ref, URL.createObjectURL(blob));
+  /** Speichert ein Bild (Blob, ArrayBuffer oder Uint8Array) und liefert eine Referenz "idb:<hash>". */
+  async function putImage(data, type) {
+    let buf;
+    if (data instanceof Blob) { type = type || data.type; buf = await (data.arrayBuffer ? data.arrayBuffer() : new Response(data).arrayBuffer()); }
+    else if (data instanceof ArrayBuffer) buf = data.slice(0);
+    else buf = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    type = type || 'image/png';
+    const ref = 'idb:' + (await hashBytes(buf));
+    // Als ArrayBuffer speichern – Blobs lehnt Safari in manchen Modi ab
+    await tx('images', 'readwrite', s => req(s.put({ ref, type, data: buf })));
+    if (!urls.has(ref)) urls.set(ref, URL.createObjectURL(new Blob([buf], { type })));
     return ref;
   }
+  const recordBlob = rec => (rec.blob ? rec.blob : new Blob([rec.data], { type: rec.type || 'image/png' }));
   async function loadImages(refs) {
     const missing = [...new Set(refs.filter(r => r && r.startsWith('idb:') && !urls.has(r)))];
     if (!missing.length) return;
     await tx('images', 'readonly', async s => {
       for (const ref of missing) {
         const rec = await req(s.get(ref));
-        if (rec) urls.set(ref, URL.createObjectURL(rec.blob));
+        if (rec) urls.set(ref, URL.createObjectURL(recordBlob(rec)));
       }
     });
   }
   const preload = p => loadImages(p.slides.map(s => s.image));
-  async function getImageBlob(ref) { const r = await tx('images', 'readonly', s => req(s.get(ref))); return r ? r.blob : null; }
+  async function getImageBlob(ref) { const r = await tx('images', 'readonly', s => req(s.get(ref))); return r ? recordBlob(r) : null; }
 
   async function gcImages() {
     const used = new Set();
@@ -142,8 +152,12 @@ const Store = (() => {
     if (!data || data.format !== 'nr3' || !data.presentation) throw new Error('Keine gültige Nr3-Datei.');
     const map = {};
     for (const [ref, dataUrl] of Object.entries(data.images || {})) {
-      const blob = await (await fetch(dataUrl)).blob();
-      map[ref] = await putImage(blob);
+      const m = /^data:([^;,]+)?(;base64)?,(.*)$/.exec(dataUrl);
+      if (!m) continue;
+      const bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      map[ref] = await putImage(bytes, m[1] || 'image/png');
     }
     const src = data.presentation;
     const slides = (src.slides || []).map(s => Object.assign({}, s, { id: newSlideId(), image: s.image ? (map[s.image] || '') : '' }));
@@ -152,8 +166,20 @@ const Store = (() => {
     return save(p);
   }
 
-  return { list, get, save, create, remove, duplicate, getLive, saveLive, putImage, loadImages, preload, exportFile, importFile, urls, channel };
+  return { list, get, save, create, remove, duplicate, getLive, saveLive, putImage, loadImages, preload, exportFile, importFile, gcImages, urls, channel };
 })();
+
+/** Kurzer Inhalts-Hash (SHA-256, Fallback FNV-1a falls crypto.subtle fehlt, z. B. ohne HTTPS) */
+async function hashBytes(buf) {
+  const hex = a => Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+  try {
+    if (window.crypto && crypto.subtle) return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', buf)).slice(0, 12));
+  } catch { /* Fallback */ }
+  const u8 = new Uint8Array(buf);
+  let h1 = 0x811c9dc5, h2 = 0x01000193 ^ u8.length;
+  for (let i = 0; i < u8.length; i++) { h1 = Math.imul(h1 ^ u8[i], 16777619); h2 = Math.imul(h2 ^ u8[i], 2246822519); }
+  return ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0') + u8.length.toString(16).padStart(8, '0')).slice(0, 24);
+}
 
 function imgSrc(ref) {
   if (!ref) return '';

@@ -217,3 +217,11 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 @keyframes spin { to { transform: rotate(360deg); } }
 .notice { background: #fff4e0; color: #6b4500; border: 1px solid #f5d199; border-radius: 8px; padding: 10px 14px; font-size: 13px; margin: 10px 0; }
 @media (prefers-color-scheme: dark) { .notice { background: #3a2c12; color: #ffd8a1; border-color: #6b4f1d; } }
+
+/* Fehleranzeige */
+.err-dialog { position: fixed; inset: 0; background: rgba(10, 12, 20, .55); z-index: 900; display: grid; place-items: center; padding: 16px; }
+.err-box { width: min(560px, 100%); padding: 22px 24px; max-height: calc(100vh - 32px); overflow: auto; }
+.err-box h2 { font-size: 18px; margin-bottom: 10px; }
+.err-box p { margin: 0 0 10px; color: var(--muted); }
+.err-details { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font-size: 13px; max-height: 40vh; overflow: auto; margin: 0 0 14px; }
+.err-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }

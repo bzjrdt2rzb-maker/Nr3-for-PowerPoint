@@ -427,3 +427,41 @@ function importSummary(result) {
   const how = { pdf: 'aus PDF, originalgetreu', pptx: 'Texte & Bilder übernommen', images: 'Bilder' }[result.method] || '';
   return `${plural(result.slides.length, 'Folie', 'Folien')} importiert (${how})`;
 }
+
+// ---------------------------------------------------------------------------
+// Fehleranzeige (bleibt stehen, bis sie geschlossen wird)
+// ---------------------------------------------------------------------------
+
+function showError(title, details, hint) {
+  document.querySelectorAll('.err-dialog').forEach(d => d.remove());
+  const pre = details ? h('pre', { class: 'err-details' }, details) : null;
+  const copy = details ? h('button', { class: 'btn small', onclick: async () => {
+    const text = `${title}\n${details}\n\n${navigator.userAgent}\n${location.href}`;
+    try { await navigator.clipboard.writeText(text); toast('Kopiert'); }
+    catch { const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Text markiert – jetzt kopieren'); }
+  } }, 'Fehlertext kopieren') : null;
+  const close = () => el.remove();
+  const el = h('div', { class: 'err-dialog', role: 'alertdialog', 'aria-modal': 'true' },
+    h('div', { class: 'card err-box' },
+      h('h2', {}, '⚠️ ' + title),
+      hint ? h('p', {}, hint) : null,
+      pre,
+      h('div', { class: 'err-actions' }, copy, h('a', { class: 'btn small ghost', href: appBase() + 'check.html' }, 'Systemcheck'), h('button', { class: 'btn primary', onclick: close }, 'OK'))));
+  el.addEventListener('click', e => { if (e.target === el) close(); });
+  document.body.append(el);
+}
+
+// Unerwartete Fehler sichtbar machen statt stillschweigend zu scheitern
+(() => {
+  let last = '';
+  const report = (msg, stack) => {
+    const text = String(msg || 'Unbekannter Fehler');
+    if (text === last || /ResizeObserver|Script error\.?$/i.test(text)) return;
+    last = text;
+    if (!document.body) return;
+    showError('Etwas ist schiefgelaufen', text + (stack ? '\n\n' + String(stack).split('\n').slice(0, 4).join('\n') : ''),
+      'Bitte die Seite neu laden. Falls es wieder passiert, den Fehlertext kopieren und weitergeben.');
+  };
+  window.addEventListener('error', e => { if (e.error || e.message) report(e.message, e.error && e.error.stack); });
+  window.addEventListener('unhandledrejection', e => { const r = e.reason; report(r && r.message ? r.message : r, r && r.stack); });
+})();

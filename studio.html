@@ -59,11 +59,13 @@
       <li>Das Publikum scannt den <b>QR-Code</b> oder öffnet den Teilnehmer-Link und gibt den <b>Raumcode</b> ein.</li>
       <li>Ergebnisse jederzeit als <b>CSV (Excel)</b> herunterladen.</li>
     </ol>
+    <p class="hint">Probleme beim Öffnen einer Datei oder mit der Verbindung? → <a href="check.html">Systemcheck</a></p>
     <p class="hint">Alles läuft in deinem Browser. Teilnehmende verbinden sich direkt mit dem Präsentations-Fenster; ein öffentlicher Vermittlungsdienst (PeerJS) hilft nur beim Verbindungsaufbau.</p>
   </div>
 </main>
 <script src="assets/common.js"></script>
 <script src="assets/store.js"></script>
+<script src="vendor/fflate.min.js"></script>
 <script src="assets/import.js"></script>
 <script src="assets/live.js"></script>
 <script>
@@ -106,8 +108,10 @@ async function load() {
 async function create() {
   const title = prompt('Titel der Präsentation:', 'Meine Präsentation');
   if (title === null) return;
-  const p = await Store.create(title);
-  location.href = 'editor.html?id=' + p.id;
+  try {
+    const p = await Store.create(title);
+    location.href = 'editor.html?id=' + p.id;
+  } catch (e) { showError('Die Präsentation konnte nicht angelegt werden', describeError(e)); }
 }
 async function duplicate(p) { await Store.duplicate(p.id); toast('Kopie erstellt'); load(); }
 async function remove(p) {
@@ -124,11 +128,18 @@ async function backup(p) {
 $('newBtn').onclick = create;
 $('pptBtn').onclick = () => $('pptFile').click();
 $('pptFile').setAttribute('accept', IMPORT_ACCEPT);
-$('pptFile').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f); });
+$('pptFile').addEventListener('change', async e => {
+  const input = e.target;
+  const f = [...input.files];
+  // Erst nach dem Einlesen zurücksetzen – sonst sind die Dateien auf iPhone/iPad evtl. nicht mehr lesbar
+  if (f.length) await openFiles(f);
+  input.value = '';
+});
 $('nr3File').addEventListener('change', async e => {
-  const f = e.target.files[0]; e.target.value = '';
+  const input = e.target, f = input.files[0];
   if (!f) return;
-  try { const p = await Store.importFile(f); toast('Geöffnet: ' + p.title); load(); } catch (err) { toast(err.message); }
+  try { const p = await Store.importFile(f); toast('Geöffnet: ' + p.title); load(); } catch (err) { showError('Datei konnte nicht geöffnet werden', describeError(err)); }
+  input.value = '';
 });
 
 async function openFiles(files) {
@@ -140,7 +151,14 @@ async function openFiles(files) {
   const overlay = busyOverlay('Wird gelesen …');
   try {
     const r = await importFiles(files, overlay);
-    if (!r.slides.length) throw new Error(r.warnings.join(' ') || 'Keine Folien gefunden.');
+    if (!r.slides.length) {
+      overlay.close();
+      showError('Die Datei konnte nicht übernommen werden', importErrorText(r) || 'Keine Folien gefunden.',
+        'Tipp: In PowerPoint „Datei → Speichern unter → PDF“ wählen und die PDF öffnen – das klappt auf allen Geräten am zuverlässigsten.');
+      return;
+    }
+    if (r.errors.length) r.warnings.push('Nicht übernommen: ' + r.errors.map(e => `${e.file} (${e.message})`).join('; '));
+    overlay.set('Präsentation wird angelegt …', '');
     const p = await Store.create(r.title, r.slides);
     try {
       sessionStorage.setItem('nr3importNotice', JSON.stringify({ warn: r.warnings.length > 0, text: [r.messages.join(' · ') + '. Füge jetzt über „+ Folie hinzufügen“ Abstimmungen ein.'].concat(r.warnings).join(' ') }));
@@ -148,7 +166,7 @@ async function openFiles(files) {
     location.href = 'editor.html?id=' + p.id;
   } catch (e) {
     overlay.close();
-    toast(e.message);
+    showError('Die Präsentation konnte nicht angelegt werden', describeError(e));
   }
 }
 
@@ -165,7 +183,7 @@ document.addEventListener('drop', e => {
 });
 
 if (Store.channel) Store.channel.addEventListener('message', () => load());
-load().catch(e => toast(e.message));
+load().catch(e => showError('Der Browser-Speicher ist nicht verfügbar', describeError(e), 'Nr3 speichert Präsentationen im Browser. Bitte kein privates Fenster verwenden.'));
 </script>
 </body>
 </html>

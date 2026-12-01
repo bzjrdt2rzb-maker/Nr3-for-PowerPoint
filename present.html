@@ -161,8 +161,14 @@ $('black').onclick = () => toggle($('black'), false);
 $('fsBtn').onclick = fullscreen;
 $('exitBtn').href = 'editor.html?id=' + encodeURIComponent(id);
 function fullscreen() {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen().catch(() => toast('Vollbild nicht möglich'));
+  const d = document, el = d.documentElement;
+  const active = d.fullscreenElement || d.webkitFullscreenElement;
+  try {
+    if (active) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+    else if (el.requestFullscreen) el.requestFullscreen().catch(() => toast('Vollbild nicht möglich'));
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else toast('Vollbild: am iPad/iPhone über „Teilen → Zum Home-Bildschirm“ als App öffnen');
+  } catch { toast('Vollbild nicht möglich'); }
 }
 
 document.addEventListener('keydown', e => {
@@ -202,6 +208,16 @@ function wake() {
 document.addEventListener('mousemove', wake);
 document.addEventListener('touchstart', wake, { passive: true });
 if (embed) $('controls').classList.add('hidden'); else wake();
+
+// Wischen auf Tablet/Handy: links = weiter, rechts = zurück
+let touchX = null, touchY = null;
+document.addEventListener('touchstart', e => { if (e.touches.length === 1) { touchX = e.touches[0].clientX; touchY = e.touches[0].clientY; } }, { passive: true });
+document.addEventListener('touchend', e => {
+  if (touchX === null || e.target.closest('.controls, button, .overlay')) { touchX = null; return; }
+  const dx = e.changedTouches[0].clientX - touchX, dy = e.changedTouches[0].clientY - touchY;
+  touchX = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { e.preventDefault(); go(dx < 0 ? 'next' : 'prev'); }
+});
 
 // Klick auf die Folie (nicht auf Moderationsknöpfe) = weiter, wie in PowerPoint
 $('stage').addEventListener('click', e => { if (!e.target.closest('button, .admin')) go('next'); });

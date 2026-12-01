@@ -6,18 +6,23 @@
  */
 'use strict';
 
-const PPT_RE = /\.(pptx|pptm|ppsx|ppsm)$/i;
+const PPT_RE = /\.(pptx|pptm|ppsx|ppsm|potx)$/i;
 const PDF_RE = /\.pdf$/i;
-const IMPORT_ACCEPT = '.pptx,.pptm,.ppsx,.ppsm,.pdf,.ppt,image/png,image/jpeg,image/gif,image/webp';
-const isPowerPoint = f => PPT_RE.test(f.name || '');
+const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const IMPORT_ACCEPT = ['.pptx', '.pptm', '.ppsx', '.ppsm', '.pdf', '.key', '.ppt', PPTX_MIME, 'application/vnd.openxmlformats-officedocument.presentationml.slideshow',
+  'application/vnd.ms-powerpoint', 'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'].join(',');
+const isPowerPoint = f => PPT_RE.test(f.name || '') || /presentationml|ms-powerpoint\.presentation\.macro/.test(f.type || '');
 const isPdf = f => PDF_RE.test(f.name || '') || f.type === 'application/pdf';
-const isImage = f => /^image\/(png|jpeg|gif|webp)$/.test(f.type);
+const isImage = f => /^image\/(png|jpeg|gif|webp)$/.test(f.type || '') || /\.(png|jpe?g|gif|webp)$/i.test(f.name || '');
+const imageType = f => (/^image\//.test(f.type || '') ? f.type : ({ png: 'image/png', gif: 'image/gif', webp: 'image/webp' }[(f.name || '').split('.').pop().toLowerCase()] || 'image/jpeg'));
 
 // ---------------------------------------------------------------------------
 // ZIP lesen (PPTX ist ein ZIP-Archiv)
 // ---------------------------------------------------------------------------
 
 async function inflateRaw(data) {
+  // fflate (reines JavaScript) funktioniert in allen Browsern, auch älteren Safari-Versionen
+  if (window.fflate) return window.fflate.inflateSync(data);
   const ds = new DecompressionStream('deflate-raw');
   const stream = new Blob([data]).stream().pipeThrough(ds);
   return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -151,7 +156,7 @@ async function parsePptxSlide(zip, file) {
 }
 
 async function importPptx(file, progress) {
-  const zip = readZip(await file.arrayBuffer());
+  const zip = readZip(file.buf);
   const presFile = 'ppt/presentation.xml';
   const pres = await zip.text(presFile);
   if (!pres) throw new Error('Die Datei ist beschädigt oder keine .pptx-Datei.');
@@ -171,7 +176,7 @@ async function importPptx(file, progress) {
     }
     if (best) {
       const ext = best.pic.split('.').pop().toLowerCase();
-      image = await Store.putImage(new Blob([best.d], { type: ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg' }));
+      image = await Store.putImage(best.d, ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg');
     }
     if (image && !s.title && !s.text) slides.push({ type: 'image', image, title: '', notes: s.notes });
     else slides.push({ type: 'content', title: s.title, text: s.text, image, notes: s.notes });
@@ -208,9 +213,16 @@ function loadPdfJs() {
   return pdfjsLoading;
 }
 
+function canvasToBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    if (canvas.toBlob) canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Bild konnte nicht erzeugt werden (zu wenig Speicher?)'))), 'image/jpeg', 0.9);
+    else fetch(canvas.toDataURL('image/jpeg', 0.9)).then(r => r.blob()).then(resolve, reject);
+  });
+}
+
 async function importPdf(file, progress) {
   const pdfjs = await loadPdfJs();
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(file.buf.slice(0)), isEvalSupported: false }).promise;
   const slides = [];
   for (let i = 1; i <= doc.numPages; i++) {
     progress && progress(`Seite ${i} von ${doc.numPages} wird übernommen …`, i / doc.numPages);
@@ -224,7 +236,8 @@ async function importPdf(file, progress) {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport }).promise;
-    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.92));
+    const blob = await canvasToBlob(canvas);
+    canvas.width = canvas.height = 0; // Speicher auf iPad/iPhone sofort freigeben
     // Folientitel: größte Schrift im oberen Bereich als einfache Schätzung
     let title = '';
     try {
@@ -235,7 +248,7 @@ async function importPdf(file, progress) {
         title = items.filter(t => Math.abs(t.transform[3]) >= maxH * 0.9).map(t => t.str).join(' ').replace(/\s+/g, ' ').trim().slice(0, 200);
       }
     } catch { /* ohne Titel */ }
-    slides.push({ type: 'image', image: await Store.putImage(blob), title, notes: '' });
+    slides.push({ type: 'image', image: await Store.putImage(blob, 'image/jpeg'), title, notes: '' });
     page.cleanup();
   }
   let title = '';
@@ -248,36 +261,86 @@ async function importPdf(file, progress) {
 // Einstieg
 // ---------------------------------------------------------------------------
 
-/** Importiert Dateien (PPTX, PDF, Bilder). Liefert { slides, messages, warnings, title }. */
+/** Liest eine Datei sofort komplett ein (wichtig für iPhone/iPad: die Auswahl ist dort nur kurz lesbar). */
+function readFileBuffer(f) {
+  if (f.arrayBuffer) return f.arrayBuffer();
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error || new Error('Datei konnte nicht gelesen werden.'));
+    r.readAsArrayBuffer(f);
+  });
+}
+
+function describeError(e) {
+  if (!e) return 'Unbekannter Fehler';
+  const msg = e.message || String(e);
+  if (e.name === 'NotReadableError' || e.name === 'NotFoundError') return 'Die Datei konnte nicht gelesen werden. Liegt sie in einer Cloud (OneDrive, iCloud, Teams)? Dann zuerst herunterladen und erneut auswählen. (' + e.name + ')';
+  if (e.name === 'QuotaExceededError') return 'Der Browser-Speicher ist voll. Bitte alte Präsentationen löschen. (' + e.name + ')';
+  return msg + (e.name && e.name !== 'Error' && !msg.includes(e.name) ? ' (' + e.name + ')' : '');
+}
+
+/**
+ * Importiert Dateien (PPTX, PDF, Bilder).
+ * Liefert { slides, messages, warnings, errors, title }.
+ * errors: [{ file, message }] – Dateien, die gar nicht übernommen werden konnten.
+ */
 async function importFiles(fileList, overlay) {
-  const all = [...fileList];
-  const out = { slides: [], messages: [], warnings: [], title: '' };
+  const out = { slides: [], messages: [], warnings: [], errors: [], title: '' };
   const progress = (text, frac) => { if (overlay) { overlay.set(text); overlay.progress(frac); } };
-  for (const f of all.filter(f => !isImage(f))) {
-    if (overlay) overlay.set('Wird gelesen …', f.name);
+
+  // 1. Alles sofort einlesen
+  const items = [];
+  for (const f of [...fileList]) {
+    if (overlay) { overlay.set('Datei wird gelesen …', f.name); overlay.progress(null); }
+    try {
+      items.push({ name: f.name || 'Datei', type: f.type || '', size: f.size, buf: await readFileBuffer(f) });
+    } catch (e) {
+      out.errors.push({ file: f.name, message: describeError(e) });
+    }
+  }
+
+  // 2. Präsentationen
+  for (const f of items.filter(f => !isImage(f))) {
+    if (overlay) overlay.set('Wird umgewandelt …', f.name);
     try {
       let r;
+      if (!f.size && !f.buf.byteLength) throw new Error('Die Datei ist leer.');
       if (isPdf(f)) r = await importPdf(f, progress);
       else if (isPowerPoint(f)) r = await importPptx(f, progress);
-      else if (/\.ppt$/i.test(f.name)) throw new Error('Das alte .ppt-Format wird nicht unterstützt. Bitte in PowerPoint als .pptx oder PDF speichern.');
-      else throw new Error('Dateityp wird nicht unterstützt.');
+      else if (/\.ppt$/i.test(f.name)) throw new Error('Das alte .ppt-Format wird nicht unterstützt. Bitte in PowerPoint als .pptx oder als PDF speichern.');
+      else if (/\.key$/i.test(f.name)) throw new Error('Keynote-Dateien werden nicht unterstützt. Bitte in Keynote „Exportieren → PDF“ wählen.');
+      else throw new Error(`Dateityp wird nicht unterstützt (${f.type || f.name.split('.').pop() || 'unbekannt'}). Bitte .pptx, PDF oder Bilder wählen.`);
+      if (!r.slides.length) throw new Error('In der Datei wurden keine (sichtbaren) Folien gefunden.');
       out.slides.push(...r.slides);
       out.messages.push(importSummary(r));
       out.warnings.push(...r.warnings);
       if (!out.title) out.title = r.title || f.name.replace(/\.[^.]+$/, '');
     } catch (e) {
-      out.warnings.push(`${f.name}: ${e.message}`);
+      console.error(e);
+      out.errors.push({ file: f.name, message: describeError(e) });
     }
   }
-  const images = all.filter(isImage).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+
+  // 3. Bilder
+  const images = items.filter(isImage).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+  let added = 0;
   for (let i = 0; i < images.length; i++) {
     progress(`Bild ${i + 1} von ${images.length} …`, (i + 1) / images.length);
-    out.slides.push({ type: 'image', title: '', image: await Store.putImage(images[i]) });
+    try {
+      out.slides.push({ type: 'image', title: '', image: await Store.putImage(images[i].buf, imageType(images[i])) });
+      added++;
+    } catch (e) { out.errors.push({ file: images[i].name, message: describeError(e) }); }
   }
-  if (images.length) {
-    out.messages.push(plural(images.length, 'Bild', 'Bilder') + ' übernommen');
+  if (added) {
+    out.messages.push(plural(added, 'Bild', 'Bilder') + ' übernommen');
     if (!out.title) out.title = images[0].name.replace(/\.[^.]+$/, '');
   }
   out.slides = out.slides.map(s => Object.assign({ id: newSlideId() }, s));
   return out;
+}
+
+/** Fehlerliste als Text für die Fehleranzeige */
+function importErrorText(r) {
+  return r.errors.map(e => `• ${e.file}: ${e.message}`).join('\n');
 }

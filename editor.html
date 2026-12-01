@@ -27,6 +27,7 @@
   .thumb.drag-after { box-shadow: 0 3px 0 var(--accent); }
   .thumb .t-type { grid-column: 2; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .add-row { display: flex; flex-direction: column; gap: 6px; position: sticky; bottom: 0; background: var(--surface); padding-top: 6px; }
+  .add-row .btn { white-space: normal; text-align: center; line-height: 1.25; }
 
   section.preview { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; overflow: auto; min-width: 0; }
   section.preview .stage { max-width: 1100px; border-radius: 8px; box-shadow: var(--shadow), 0 0 0 1px var(--border); }
@@ -85,6 +86,7 @@
 <script src="vendor/qrcode.js"></script>
 <script src="assets/common.js"></script>
 <script src="assets/store.js"></script>
+<script src="vendor/fflate.min.js"></script>
 <script src="assets/import.js"></script>
 <script>
 'use strict';
@@ -333,22 +335,31 @@ function renderProps() {
 // ---------------- Bilder ----------------
 async function upload(file) {
   if (!isImage(file)) throw new Error('Bitte ein Bild (PNG, JPG, GIF, WebP) wählen.');
-  return Store.putImage(file);
+  return Store.putImage(await readFileBuffer(file), imageType(file));
 }
 let pickCb = null;
 function pickImage(cb) { pickCb = cb; $('#singleFile').value = ''; $('#singleFile').click(); }
 $('#singleFile').addEventListener('change', async e => {
   const f = e.target.files[0];
   if (!f || !pickCb) return;
-  try { pickCb(await upload(f)); } catch (err) { toast(err.message); }
+  try { pickCb(await upload(f)); } catch (err) { showError('Bild konnte nicht übernommen werden', describeError(err)); }
+  e.target.value = '';
 });
 
 async function insertFiles(fileList) {
+  if (!fileList.length) return;
   const overlay = busyOverlay('Wird gelesen …');
   let r;
-  try { r = await importFiles(fileList, overlay); } finally { overlay.close(); }
+  try { r = await importFiles(fileList, overlay); }
+  catch (e) { overlay.close(); showError('Import fehlgeschlagen', describeError(e)); return; }
+  overlay.close();
+  if (!r.slides.length) {
+    showError('Die Datei konnte nicht übernommen werden', importErrorText(r) || 'Keine Folien gefunden.',
+      'Tipp: In PowerPoint „Datei → Speichern unter → PDF“ wählen und die PDF einfügen – das klappt auf allen Geräten am zuverlässigsten.');
+    return;
+  }
+  if (r.errors.length) showError('Nicht alle Dateien konnten übernommen werden', importErrorText(r));
   if (r.warnings.length) showNotice(r.warnings.join(' '));
-  if (!r.slides.length) { if (!r.warnings.length) toast('Bitte PowerPoint (.pptx), PDF oder Bilder wählen.'); return; }
   const at = pres.slides.length ? current + 1 : 0;
   pres.slides.splice(at, 0, ...r.slides);
   current = at;
@@ -363,7 +374,7 @@ function showNotice(text, warn = true) {
   document.querySelector('section.preview').prepend(n);
 }
 
-$('#importFiles').addEventListener('change', e => { insertFiles([...e.target.files]); e.target.value = ''; });
+$('#importFiles').addEventListener('change', e => { const input = e.target; insertFiles([...input.files]).finally(() => { input.value = ''; }); });
 const slidesBox = $('#slides');
 slidesBox.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); slidesBox.classList.add('dragover'); } });
 slidesBox.addEventListener('dragleave', e => { if (e.target === slidesBox) slidesBox.classList.remove('dragover'); });
@@ -409,6 +420,7 @@ document.addEventListener('keydown', e => {
     } catch { /* ohne Speicher */ }
   } catch (e) {
     document.body.innerHTML = '<p style="padding:40px">Präsentation nicht gefunden. <a href="studio.html">Zur Übersicht</a></p>';
+    if (e && e.message !== 'nicht gefunden') showError('Präsentation konnte nicht geladen werden', describeError(e));
   }
 })();
 </script>
