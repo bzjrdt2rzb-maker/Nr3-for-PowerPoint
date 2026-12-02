@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02d">
+<meta name="nr3-version" content="2026-12-02e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Präsentation</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02d">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02e">
 <style>
   html, body { height: 100%; overflow: hidden; background: #000; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -42,7 +42,21 @@
   #notes .t { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #8a6d00; margin-bottom: 6px; }
   #conn { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 40; background: #c92a2a; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 13px; display: none; max-width: calc(100vw - 24px); text-align: center; }
   #help { position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 50; align-items: center; justify-content: center; }
-  #help .card { padding: 22px 28px; max-width: 520px; }
+  #help .card { padding: 22px 28px; max-width: 560px; max-height: calc(100vh - 32px); overflow: auto; }
+  #help .help-h { font-size: 14px; margin: 14px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  #picker { background: rgba(0, 0, 0, .7); z-index: 45; align-items: center; justify-content: center; padding: 16px; }
+  .picker-box { width: min(520px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; padding: 16px; }
+  .picker-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  #pickerList { overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+  .pick { display: grid; grid-template-columns: 34px 28px 1fr; gap: 6px; align-items: center; text-align: left; padding: 10px 8px; border: 0; border-radius: 8px; background: none; cursor: pointer; font-size: 15px; color: var(--text); }
+  .pick:hover { background: var(--surface-2); }
+  .pick.cur { background: var(--accent-soft); font-weight: 700; }
+  .pick .n { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+  body { touch-action: manipulation; }
+  @media (pointer: coarse) {
+    .controls { gap: 2px; padding: 5px; }
+    .controls button, .controls a { padding: 11px 12px; font-size: 15px; min-width: 42px; }
+  }
   #help table { border-collapse: collapse; width: 100%; }
   #help td { padding: 5px 8px; border-bottom: 1px solid var(--border); }
   #help kbd { background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; font-size: 13px; }
@@ -52,6 +66,7 @@
 <div class="stage" id="stage"></div>
 
 <div class="controls" id="controls">
+  <button id="slidesBtn" title="Folienübersicht (zu einer Folie springen)">▦</button>
   <button id="prev" title="Zurück (←)">◀</button>
   <span class="pos" id="pos">–</span>
   <button id="next" title="Weiter (→)">▶</button>
@@ -68,8 +83,9 @@
   <button id="qrBtn" title="Großer QR-Code (Q)">QR</button>
   <button id="csvBtn" title="Ergebnisse als CSV (Excel) herunterladen">CSV</button>
   <button id="notesBtn" title="Notizen (N)">Notizen</button>
+  <button id="blackBtn" title="Schwarzer Bildschirm (B)">⬛</button>
   <button id="fsBtn" title="Vollbild (F)">⛶</button>
-  <button id="helpBtn" title="Tastenkürzel (?)">?</button>
+  <button id="helpBtn" title="Bedienung (?)">?</button>
   <a id="exitBtn" title="Beenden (Esc)">✕</a>
 </div>
 
@@ -81,9 +97,23 @@
 </div>
 <div id="notes"><div class="t">Notizen</div><div id="notesText"></div></div>
 <div id="conn"></div>
+<div class="overlay" id="picker">
+  <div class="card picker-box">
+    <div class="picker-head"><h2>Folien</h2><button class="btn small" id="pickerClose">✕</button></div>
+    <div id="pickerList"></div>
+  </div>
+</div>
 <div class="overlay" id="help">
   <div class="card">
-    <h2 style="margin-bottom:12px">Tastenkürzel</h2>
+    <h2 style="margin-bottom:10px">Bedienung</h2>
+    <h3 class="help-h">Auf Tablet & Handy</h3>
+    <table>
+      <tr><td>Tippen am <b>rechten Rand</b> oder nach links wischen</td><td>Nächste Folie</td></tr>
+      <tr><td>Tippen am <b>linken Rand</b> oder nach rechts wischen</td><td>Vorherige Folie</td></tr>
+      <tr><td>Tippen in die <b>Mitte</b></td><td>Steuerleiste ein-/ausblenden</td></tr>
+      <tr><td>▦ in der Steuerleiste</td><td>Zu einer Folie springen</td></tr>
+    </table>
+    <h3 class="help-h">Mit Tastatur</h3>
     <table>
       <tr><td><kbd>→</kbd> <kbd>Leertaste</kbd> <kbd>Bild ↓</kbd></td><td>Nächste Folie</td></tr>
       <tr><td><kbd>←</kbd> <kbd>Bild ↑</kbd></td><td>Vorherige Folie</td></tr>
@@ -100,12 +130,12 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02d"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02d"></script>
-<script src="assets/common.js?v=2026-12-02d"></script>
-<script src="assets/canvas.js?v=2026-12-02d"></script>
-<script src="assets/store.js?v=2026-12-02d"></script>
-<script src="assets/live.js?v=2026-12-02d"></script>
+<script src="vendor/qrcode.js?v=2026-12-02e"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02e"></script>
+<script src="assets/common.js?v=2026-12-02e"></script>
+<script src="assets/canvas.js?v=2026-12-02e"></script>
+<script src="assets/store.js?v=2026-12-02e"></script>
+<script src="assets/live.js?v=2026-12-02e"></script>
 <script>
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -114,6 +144,9 @@ const embed = params.get('embed') === '1';
 const $ = s => document.getElementById(s);
 
 let pres = null, room = null, v = null;
+// Zuletzt benutzte Eingabe (Maus, Finger, Stift) – Touch bedient sich anders
+let lastPointer = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
+document.addEventListener('pointerdown', e => { lastPointer = e.pointerType || 'mouse'; }, true);
 const view = new SlideView($('stage'), { admin: true, onModerate: (action, payload) => {
   if (action === 'deleteWord' && !confirm(`„${payload.word}“ aus der Wortwolke entfernen?`)) return;
   if (action === 'deleteEntry' && !confirm('Diesen Beitrag entfernen?')) return;
@@ -184,6 +217,24 @@ $('helpBtn').onclick = () => toggle($('help'));
 $('help').onclick = () => toggle($('help'), false);
 $('black').onclick = () => toggle($('black'), false);
 $('fsBtn').onclick = fullscreen;
+// Vollbild gibt es z. B. auf dem iPhone nicht → Knopf ausblenden
+if (!document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen) $('fsBtn').hidden = true;
+$('blackBtn').onclick = () => toggle($('black'), true);
+$('slidesBtn').onclick = openPicker;
+$('pickerClose').onclick = () => toggle($('picker'), false);
+$('picker').addEventListener('click', e => { if (e.target === $('picker')) toggle($('picker'), false); });
+function openPicker() {
+  const list = $('pickerList');
+  list.innerHTML = '';
+  pres.slides.forEach((sl, i) => {
+    const b = h('button', { class: 'pick' + (v && v.slideIndex === i ? ' cur' : ''), onclick: () => { control('goto', { index: i }); toggle($('picker'), false); } },
+      h('span', { class: 'n' }, String(i + 1)), h('span', {}, TYPE_INFO[sl.type].icon), h('span', {}, sl.title || TYPE_INFO[sl.type].label));
+    list.append(b);
+  });
+  toggle($('picker'), true);
+  const cur = list.querySelector('.cur');
+  if (cur) cur.scrollIntoView({ block: 'center' });
+}
 $('exitBtn').href = 'editor.html?id=' + encodeURIComponent(id);
 function fullscreen() {
   const d = document, el = d.documentElement;
@@ -229,10 +280,11 @@ function wake() {
     if ($('controls').matches(':hover')) return wake();
     $('controls').classList.add('hidden');
     document.body.classList.add('hide-cursor');
-  }, 2500);
+  }, lastPointer === 'touch' ? 5000 : 2500);
 }
-document.addEventListener('mousemove', wake);
-document.addEventListener('touchstart', wake, { passive: true });
+// nur echte Mausbewegungen – ein Fingertipp erzeugt sonst ein simuliertes "Maus bewegt"
+document.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') wake(); });
+document.addEventListener('touchstart', e => { if (e.target.closest('.controls')) wake(); }, { passive: true });
 if (embed) $('controls').classList.add('hidden'); else wake();
 
 // Wischen auf Tablet/Handy: links = weiter, rechts = zurück
@@ -245,8 +297,17 @@ document.addEventListener('touchend', e => {
   if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { e.preventDefault(); go(dx < 0 ? 'next' : 'prev'); }
 });
 
-// Klick auf die Folie (nicht auf Moderationsknöpfe) = weiter, wie in PowerPoint
-$('stage').addEventListener('click', e => { if (!e.target.closest('button, .admin')) go('next'); });
+// Klick auf die Folie (nicht auf Moderationsknöpfe) = weiter, wie in PowerPoint.
+// Auf Touch-Geräten: rechter Rand = weiter, linker Rand = zurück, Mitte = Steuerleiste ein/aus.
+$('stage').addEventListener('click', e => {
+  if (e.target.closest('button, .admin')) return;
+  if (lastPointer !== 'touch' && lastPointer !== 'pen') { go('next'); return; }
+  const x = e.clientX / innerWidth;
+  if (x > 0.75) go('next');
+  else if (x < 0.25) go('prev');
+  else if ($('controls').classList.contains('hidden')) wake();
+  else { clearTimeout(idle); $('controls').classList.add('hidden'); }
+});
 
 // Änderungen aus dem Editor (anderer Tab) übernehmen
 if (Store.channel) Store.channel.addEventListener('message', async e => {

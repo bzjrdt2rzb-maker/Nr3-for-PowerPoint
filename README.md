@@ -60,6 +60,16 @@ und auch die Handys des Publikums übernehmen die Akzentfarbe.
 Außerdem: Ergebnisse verbergen bis zum Aufdecken (Quiz), Abstimmung schließen, Beiträge moderieren,
 Notizen, 4 Designs, Tastenkürzel (`?` im Präsentationsmodus).
 
+## Bedienung auf Tablet & Handy
+
+Alles geht auch ohne Tastatur:
+- **Präsentieren:** am rechten Rand tippen oder nach links wischen = weiter, am linken Rand = zurück,
+  in die Mitte tippen = Steuerleiste. In der Steuerleiste: **▦** Folienübersicht (zu jeder Folie springen),
+  **⬛** schwarzer Bildschirm, Notizen, QR-Code, Einladen, Ergebnisse, Abstimmung schließen.
+- **Editor:** Folien mit **↑ / ↓** verschieben; auf PowerPoint-Folien Element antippen und **✏️ Text** zum
+  Schreiben (**✓ Fertig** zum Beenden); Rückgängig, Duplizieren und Löschen über die Werkzeugleiste.
+- Moderationsknöpfe (Beitrag entfernen, Frage beantwortet) sind auf Touch-Geräten immer sichtbar.
+
 ## Tastenkürzel im Präsentationsmodus
 
 | Taste | Aktion |

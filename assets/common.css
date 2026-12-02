@@ -184,7 +184,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 /* Fragen (Q&A) */
 .r-qa { display: flex; flex-direction: column; gap: 1.2cqw; height: 100%; overflow: hidden; }
 .r-qa .q { display: flex; align-items: center; gap: 2cqw; background: var(--s-panel); border-radius: 1cqw; padding: 1.2cqw 1.8cqw; font-size: 2cqw; animation: pop .35s ease-out; }
-.r-qa .q.answered { opacity: .45; text-decoration: line-through; }
+.r-qa .q.answered { opacity: .45; }
+.r-qa .q.answered .txt { text-decoration: line-through; }
 .r-qa .q .votes { font-weight: 700; color: var(--s-accent); min-width: 5cqw; font-size: 2.2cqw; text-align: center; }
 .r-qa .q .txt { flex: 1; overflow-wrap: anywhere; }
 
@@ -195,6 +196,11 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 .r-wall .note .mod { position: absolute; top: .5cqw; right: .5cqw; }
 .r-wall .note .mod, .r-qa .q .mod { opacity: 0; transition: opacity .15s; }
 .r-wall .note:hover .mod, .r-qa .q:hover .mod { opacity: 1; }
+/* Touch-Geräte haben kein "Hover": Moderationsknöpfe immer zeigen */
+@media (hover: none) {
+  .r-wall .note .mod, .r-qa .q .mod { opacity: 1; }
+  .mod button { font-size: 1.8cqw; padding: .6cqw 1.1cqw; }
+}
 
 .r-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--s-muted); font-size: 2.2cqw; gap: 1cqw; text-align: center; }
 .r-empty .big { font-size: 6cqw; font-weight: 700; color: var(--s-text); }

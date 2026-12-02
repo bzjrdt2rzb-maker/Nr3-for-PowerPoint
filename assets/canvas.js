@@ -746,6 +746,7 @@ const Canvas = (() => {
         document.execCommand('insertText', false, t);
       });
       this.drawSel();
+      if (this.opts.onSelect) this.opts.onSelect(this.sel);
     }
 
     syncText() {
@@ -771,7 +772,7 @@ const Canvas = (() => {
         if (node) node.closest('.cv-it').remove();
         if (this.sel === it) this.sel = null;
       }
-      if (!silent) { this.drawSel(); this.changed(); }
+      if (!silent) { this.drawSel(); this.changed(); if (this.opts.onSelect) this.opts.onSelect(this.sel); }
     }
 
     // ---- Befehle
