@@ -60,6 +60,15 @@ und auch die Handys des Publikums übernehmen die Akzentfarbe.
 Außerdem: Ergebnisse verbergen bis zum Aufdecken (Quiz), Abstimmung schließen, Beiträge moderieren,
 Notizen, 4 Designs, Tastenkürzel (`?` im Präsentationsmodus).
 
+## Moderator-Ansicht & Emoji-Reaktionen
+
+- **🎤 Moderator** (in der Präsentation): aktuelle und nächste Folie, Notizen, Uhr und Timer, Live-Ergebnisse
+  (auch wenn sie auf der Leinwand noch verborgen sind) und alle Steuerknöpfe.
+  - **Zweites Fenster** im gleichen Browser – z. B. Laptop am Beamer.
+  - **Handy als Fernbedienung** per QR-Code (geschützt mit geheimem Schlüssel – nicht dem Publikum zeigen).
+- **Reaktionen:** Das Publikum schickt jederzeit 👍 ❤️ 😂 👏 😮 ❓, die Emojis schweben kurz über die Leinwand.
+  Ein-/ausschalten über **😀** in der Präsentation oder in der Moderator-Ansicht.
+
 ## Bedienung auf Tablet & Handy
 
 Alles geht auch ohne Tastatur:
