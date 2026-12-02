@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02e">
+<meta name="nr3-version" content="2026-12-02f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Präsentation</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02e">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02f">
 <style>
   html, body { height: 100%; overflow: hidden; background: #000; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -40,6 +40,23 @@
   #notes { position: fixed; left: 16px; top: 16px; z-index: 25; max-width: 420px; background: rgba(255, 250, 225, .97); color: #222; border-radius: 10px; padding: 12px 16px; box-shadow: 0 6px 24px rgba(0,0,0,.3); white-space: pre-wrap; font-size: 15px; display: none; max-height: 60vh; overflow: auto; }
   #notes.show { display: block; }
   #notes .t { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #8a6d00; margin-bottom: 6px; }
+  #reactions { position: fixed; inset: 0; pointer-events: none; z-index: 18; overflow: hidden; }
+  #reactions .fly { position: absolute; bottom: -8vh; font-size: min(7vh, 60px); line-height: 1; animation: fly 3.4s cubic-bezier(.2, .7, .3, 1) forwards; will-change: transform, opacity; }
+  @keyframes fly {
+    0% { transform: translate(0, 0) scale(.5); opacity: 0; }
+    12% { opacity: 1; transform: translate(calc(var(--dx) * .2), -10vh) scale(1.1); }
+    100% { transform: translate(var(--dx), -78vh) scale(1); opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { #reactions .fly { animation-duration: 1.5s; } }
+  .controls button.off { opacity: .45; text-decoration: line-through; }
+  .mod-dialog { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .6); display: grid; place-items: center; padding: 16px; }
+  .mod-box { width: min(460px, 100%); padding: 22px; text-align: center; max-height: calc(100vh - 32px); overflow: auto; }
+  .mod-box h2 { font-size: 19px; margin-bottom: 6px; }
+  .mod-box .opt-big { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; padding: 14px 16px; margin-top: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; color: var(--text); font-size: 15px; }
+  .mod-box .opt-big:hover { background: var(--surface-2); }
+  .mod-box .opt-big small { color: var(--muted); }
+  .mod-box .qr { width: min(240px, 60vw); margin: 12px auto; background: #fff; padding: 10px; border-radius: 12px; }
+  .mod-box .qr svg { display: block; width: 100%; height: auto; }
   #conn { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 40; background: #c92a2a; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 13px; display: none; max-width: calc(100vw - 24px); text-align: center; }
   #help { position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 50; align-items: center; justify-content: center; }
   #help .card { padding: 22px 28px; max-width: 560px; max-height: calc(100vh - 32px); overflow: auto; }
@@ -79,6 +96,8 @@
   <button id="surveyLock" title="Umfrage schließen/öffnen (L)" hidden>🔒 Umfrage schließen</button>
   <button id="release" title="Ergebnisse aller Fragen zeigen (R)" hidden>🏁 Ergebnisse zeigen</button>
   <span class="sep"></span>
+  <button id="modBtn" title="Moderator-Ansicht: Notizen, nächste Folie, Timer – im zweiten Fenster oder auf dem Handy">🎤 Moderator</button>
+  <button id="reactBtn" title="Emoji-Reaktionen des Publikums ein/aus">😀</button>
   <button id="inviteBtn" title="Link kopieren, teilen, QR-Code speichern">📲 Einladen</button>
   <button id="qrBtn" title="Großer QR-Code (Q)">QR</button>
   <button id="csvBtn" title="Ergebnisse als CSV (Excel) herunterladen">CSV</button>
@@ -89,6 +108,7 @@
   <a id="exitBtn" title="Beenden (Esc)">✕</a>
 </div>
 
+<div id="reactions" aria-hidden="true"></div>
 <div class="overlay" id="black"></div>
 <div class="overlay" id="qrBig" title="Klicken zum Schließen">
   <div class="qr" id="qrBigCode"></div>
@@ -130,12 +150,12 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02e"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02e"></script>
-<script src="assets/common.js?v=2026-12-02e"></script>
-<script src="assets/canvas.js?v=2026-12-02e"></script>
-<script src="assets/store.js?v=2026-12-02e"></script>
-<script src="assets/live.js?v=2026-12-02e"></script>
+<script src="vendor/qrcode.js?v=2026-12-02f"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02f"></script>
+<script src="assets/common.js?v=2026-12-02f"></script>
+<script src="assets/canvas.js?v=2026-12-02f"></script>
+<script src="assets/store.js?v=2026-12-02f"></script>
+<script src="assets/live.js?v=2026-12-02f"></script>
 <script>
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -169,6 +189,8 @@ function render(next) {
     hideResults: sv ? !(sv.released || v.revealed) : (s && s.hideResults && !v.revealed),
     hiddenText: sv ? 'Ergebnisse folgen am Ende der Präsentation' : '',
   });
+  $('reactBtn').classList.toggle('off', !!room.live.reactionsOff);
+  $('reactBtn').title = room.live.reactionsOff ? 'Emoji-Reaktionen sind aus – zum Einschalten tippen' : 'Emoji-Reaktionen des Publikums ausschalten';
   $('surveyCount').hidden = $('surveyLock').hidden = $('release').hidden = !sv;
   if (sv) {
     $('surveyCount').textContent = `📋 ${sv.participants} ausgefüllt`;
@@ -209,17 +231,68 @@ $('surveyLock').onclick = () => control('surveyLock');
 $('reset').onclick = () => { if (confirm('Alle Antworten dieser Folie löschen?')) control('resetSlide', { slideId: slide() && slide().id }); };
 $('csvBtn').onclick = () => downloadBlob(exportCsv(pres, room.live), (pres.title || 'ergebnisse') + ' – Ergebnisse.csv');
 const toggle = (el, force) => el.classList.toggle('show', force);
-$('qrBtn').onclick = () => toggle($('qrBig'));
+/** Schwarzbild / großer QR-Code – Zustand auch an die Moderator-Ansicht melden */
+function uiToggle(what, force) {
+  const el = what === 'black' ? $('black') : $('qrBig');
+  const on = el.classList.toggle('show', force);
+  if (room) { room.ui[what] = on; room.pushMod(); }
+}
+$('qrBtn').onclick = () => uiToggle('qr');
 $('inviteBtn').onclick = () => { if (room) inviteDialog({ code: room.live.code, title: pres.title, live: room.status === 'open' }); };
-$('qrBig').onclick = () => toggle($('qrBig'), false);
+$('qrBig').onclick = () => uiToggle('qr', false);
 $('notesBtn').onclick = () => toggle($('notes'));
 $('helpBtn').onclick = () => toggle($('help'));
 $('help').onclick = () => toggle($('help'), false);
-$('black').onclick = () => toggle($('black'), false);
+$('black').onclick = () => uiToggle('black', false);
 $('fsBtn').onclick = fullscreen;
 // Vollbild gibt es z. B. auf dem iPhone nicht → Knopf ausblenden
 if (!document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen) $('fsBtn').hidden = true;
-$('blackBtn').onclick = () => toggle($('black'), true);
+$('blackBtn').onclick = () => uiToggle('black', true);
+$('reactBtn').onclick = () => control('reactions');
+$('modBtn').onclick = openModDialog;
+
+// ---------------- Moderator-Ansicht ----------------
+function remoteLink() { return appBase() + 'moderator.html?r=' + encodeURIComponent(room.live.code) + '#k=' + room.live.remoteKey; }
+function openModDialog() {
+  if (!room) return;
+  document.querySelectorAll('.mod-dialog').forEach(d => d.remove());
+  const close = () => el.remove();
+  const el = h('div', { class: 'mod-dialog', onclick: e => { if (e.target === el) close(); } },
+    h('div', { class: 'card mod-box' },
+      h('h2', {}, '🎤 Moderator-Ansicht'),
+      h('p', { class: 'hint' }, 'Notizen, nächste Folie, Timer und Live-Ergebnisse – nur für dich.'),
+      h('button', { class: 'opt-big', onclick: () => { window.open('moderator.html?id=' + encodeURIComponent(id), 'nr3-moderator', 'width=1200,height=800'); close(); } },
+        h('b', {}, '🖥 In einem zweiten Fenster'), h('small', {}, 'z. B. auf dem Laptop, während die Präsentation auf dem Beamer läuft')),
+      h('div', { class: 'opt-big', style: { cursor: 'default', alignItems: 'center', textAlign: 'center' } },
+        h('b', {}, '📱 Auf dem Handy als Fernbedienung'),
+        h('small', {}, room.status === 'open' ? 'QR-Code mit dem Handy scannen:' : 'Sobald der Raum offen ist, erscheint hier der QR-Code.'),
+        room.status === 'open' ? h('div', { class: 'qr', html: qrSvg(remoteLink()) }) : null,
+        room.status === 'open' ? h('button', { class: 'btn small', onclick: () => copyText(remoteLink()) }, '🔗 Link kopieren') : null,
+        h('small', {}, '⚠️ Diesen QR-Code nicht dem Publikum zeigen – damit lässt sich die Präsentation steuern.')),
+      h('button', { class: 'btn', style: { marginTop: '14px' }, onclick: close }, 'Schließen')));
+  document.body.append(el);
+}
+
+// Moderator-Ansicht im gleichen Browser (zweites Fenster) über BroadcastChannel
+const modChannel = 'BroadcastChannel' in window ? new BroadcastChannel('nr3-mod-' + id) : null;
+if (modChannel) modChannel.onmessage = e => {
+  const m = e.data || {};
+  if (!room) return;
+  if (m.t === 'hello') { modChannel.postMessage(room.slidesMsg()); modChannel.postMessage(room.modState()); }
+  else if (m.t === 'ctrl') room.remoteCommand(m);
+};
+
+// ---------------- Emoji-Reaktionen ----------------
+function spawnReaction(emoji) {
+  const layer = $('reactions');
+  if (layer.childElementCount > 40) return; // nicht überladen
+  const el = h('span', { class: 'fly' }, emoji);
+  el.style.left = (72 + Math.random() * 22) + '%';
+  el.style.setProperty('--dx', ((Math.random() - 0.5) * 12).toFixed(1) + 'vw');
+  el.style.animationDuration = (2.8 + Math.random() * 1.2).toFixed(2) + 's';
+  layer.append(el);
+  el.addEventListener('animationend', () => el.remove());
+}
 $('slidesBtn').onclick = openPicker;
 $('pickerClose').onclick = () => toggle($('picker'), false);
 $('picker').addEventListener('click', e => { if (e.target === $('picker')) toggle($('picker'), false); });
@@ -256,10 +329,10 @@ document.addEventListener('keydown', e => {
   else if (k === 'Home') control('goto', { index: 0 });
   else if (k === 'End') control('goto', { index: pres.slides.length - 1 });
   else if (k === 'f' || k === 'F' || k === 'F5') { e.preventDefault(); fullscreen(); }
-  else if (k === 'q' || k === 'Q') toggle($('qrBig'));
+  else if (k === 'q' || k === 'Q') uiToggle('qr');
   else if (k === 'r' || k === 'R') { if (pres.surveyMode) control('release'); else if (slide() && slide().hideResults) control('reveal'); }
   else if (k === 'l' || k === 'L') { if (pres.surveyMode) control('surveyLock'); else if (slide() && TYPE_INFO[slide().type].interactive) control('lock'); }
-  else if (k === 'b' || k === 'B' || k === '.') toggle($('black'));
+  else if (k === 'b' || k === 'B' || k === '.') uiToggle('black');
   else if (k === 'n' || k === 'N') toggle($('notes'));
   else if (k === '?') toggle($('help'));
   else if (k === 'Escape') {
@@ -334,6 +407,9 @@ window.addEventListener('pagehide', () => room && room.stop());
       history.replaceState(null, '', '?' + params.toString());
     }
     room = new LiveRoom(pres, live, render);
+    room.onReaction = spawnReaction;
+    room.onRemoteUi = what => uiToggle(what);
+    room.onRemoteState = st => { if (modChannel) modChannel.postMessage(st); };
     render(room.view());
     room.start();
   } catch (e) {

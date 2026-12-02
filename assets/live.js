@@ -8,6 +8,7 @@
 
 
 const MAX_TEXT = 280;
+const REACTIONS = ['👍', '❤️', '😂', '👏', '😮', '❓'];
 const MAX_WORD = 30;
 
 // ---------------------------------------------------------------------------
@@ -173,6 +174,12 @@ class LiveRoom {
     this.peer = null;
     this.saveTimer = null;
     this.bcTimer = null;
+    this.reactionCounts = {};   // Reaktionen in dieser Sitzung
+    this.ui = { black: false, qr: false }; // Zustand der Leinwand (Schwarzbild, großer QR-Code)
+    this.onReaction = null;     // (emoji) => Anzeige auf der Leinwand
+    this.onRemoteUi = null;     // (aktion) => Schwarzbild/QR auf der Leinwand umschalten
+    this.onRemoteState = null;  // (zustand) => z. B. an die Moderator-Ansicht im gleichen Browser
+    if (!this.live.remoteKey) { this.live.remoteKey = randomId(16); Store.saveLive(this.live); }
     this.clamp();
   }
 
@@ -237,7 +244,42 @@ class LiveRoom {
       results: visible && !this.pres.surveyMode ? aggregate(this.live, slide) : null,
       accent: d ? d.palette.accent : null,
       survey: this.pres.surveyMode ? this.surveyBase() : null,
+      reactions: !this.live.reactionsOff,
     };
+  }
+
+  // ----- Moderator-Ansicht / Fernbedienung
+  /** Zustand für die Moderator-Ansicht: aktuelle & nächste Folie, Notizen, Ergebnisse (auch wenn noch verborgen) */
+  modState() {
+    const slide = this.slide();
+    const next = this.pres.slides[this.live.slideIndex + 1] || null;
+    const v = this.view();
+    return {
+      t: 'mod', title: this.pres.title, slideIndex: this.live.slideIndex, slideCount: this.pres.slides.length,
+      cur: slide ? { id: slide.id, type: slide.type, title: slide.title || '', notes: slide.notes || '', hideResults: !!slide.hideResults, options: slide.options, max: slide.max } : null,
+      next: next ? { type: next.type, title: next.title || '' } : null,
+      results: v.results, audience: v.audience, locked: v.locked, revealed: v.revealed, survey: v.survey,
+      status: this.status, code: this.live.code, ui: this.ui, reactions: this.reactionCounts, reactionsOff: !!this.live.reactionsOff,
+    };
+  }
+  slidesMsg() { return { t: 'slides', list: this.pres.slides.map(s => ({ type: s.type, title: s.title || '' })) }; }
+  /** Moderator-Zustand an alle Fernbedienungen (und die Moderator-Ansicht im gleichen Browser) schicken */
+  pushMod() {
+    if (this.modTimer) return;
+    this.modTimer = setTimeout(() => {
+      this.modTimer = null;
+      const st = this.modState();
+      for (const [conn, c] of this.conns) if (c.remote) this.send(conn, st);
+      if (this.onRemoteState) this.onRemoteState(st);
+    }, 100);
+  }
+  /** Befehl von einer Fernbedienung / Moderator-Ansicht */
+  remoteCommand(msg) {
+    if (!msg || typeof msg.action !== 'string') return;
+    if (msg.action === 'black' || msg.action === 'qr') { if (this.onRemoteUi) this.onRemoteUi(msg.action); return; }
+    if (['goto', 'next', 'prev', 'lock', 'reveal', 'release', 'surveyLock', 'reactions', 'answered', 'deleteEntry', 'deleteWord'].includes(msg.action)) {
+      this.control(msg.action, msg.params && typeof msg.params === 'object' ? msg.params : {});
+    }
   }
 
   changed(save = true) {
@@ -254,11 +296,15 @@ class LiveRoom {
         for (const [conn, c] of this.conns) if (c.pid) this.send(conn, this.personal(base, slide, c.pid));
       }, 120);
     }
+    this.pushMod();
   }
 
   setPresentation(pres) {
     this.pres = pres;
     this.clamp();
+    const sm = this.slidesMsg();
+    for (const [conn, c] of this.conns) if (c.remote) this.send(conn, sm);
+    if (this.onRemoteState) this.onRemoteState(sm);
     this.changed();
   }
 
@@ -273,6 +319,7 @@ class LiveRoom {
       case 'reveal': if (slide) live.reveal[slide.id] = !live.reveal[slide.id]; break;
       case 'release': live.released = !live.released; live.surveyLocked = live.released; break;
       case 'surveyLock': live.surveyLocked = !live.surveyLocked; break;
+      case 'reactions': live.reactionsOff = !live.reactionsOff; break;
       case 'resetSlide': { const s = find(p.slideId) || slide; if (s) { delete live.responses[s.id]; delete live.locked[s.id]; delete live.reveal[s.id]; } break; }
       case 'deleteEntry': {
         const s = find(p.slideId);
@@ -379,6 +426,22 @@ class LiveRoom {
         c.pid = msg.pid;
         this.send(conn, this.personal(this.audienceBase(), this.slide(), c.pid));
         this.onChange(this.view());
+      } else if (msg.t === 'react' && c.pid && !this.live.reactionsOff && REACTIONS.includes(msg.e)) {
+        // höchstens ~3 Reaktionen pro Sekunde und Person
+        if (now - (c.lastReact || 0) < 300) return;
+        c.lastReact = now;
+        this.reactionCounts[msg.e] = (this.reactionCounts[msg.e] || 0) + 1;
+        if (this.onReaction) this.onReaction(msg.e);
+        this.pushMod();
+      } else if (msg.t === 'remote') {
+        // Fernbedienung (Moderator-Ansicht auf einem anderen Gerät) – nur mit geheimem Schlüssel
+        if (typeof msg.key === 'string' && msg.key === this.live.remoteKey) {
+          c.remote = true;
+          this.send(conn, this.slidesMsg());
+          this.send(conn, this.modState());
+        } else this.send(conn, { t: 'denied' });
+      } else if (msg.t === 'ctrl' && c.remote) {
+        this.remoteCommand(msg);
       } else if (msg.t === 'respond' && c.pid) {
         const error = handleResponse(this.pres, this.live, this.slide(), c.pid, msg);
         this.send(conn, { t: 'ack', id: msg.id, ok: !error, error });

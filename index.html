@@ -2,12 +2,12 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02e">
+<meta name="nr3-version" content="2026-12-02f">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#3b5bdb">
 <title>Mitmachen</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02e">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02f">
 <style>
   body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
   header { padding: 14px 18px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -71,15 +71,25 @@
   .err { color: var(--danger); margin-top: 10px; min-height: 1.4em; }
   .locked { background: var(--surface-2); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
   footer { text-align: center; color: var(--muted); font-size: 12px; padding: 14px; }
+  body.has-reactbar footer { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .reactbar { position: fixed; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20; display: flex; gap: 4px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow); }
+  .reactbar[hidden] { display: none; }
+  .reactbar button { width: 46px; height: 46px; border: 0; border-radius: 50%; background: transparent; font-size: 25px; cursor: pointer; display: grid; place-items: center; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .reactbar button:active { background: var(--surface-2); }
+  .reactbar button.pop { animation: rpop .35s ease-out; }
+  @keyframes rpop { 0% { transform: scale(1); } 40% { transform: scale(1.45); } 100% { transform: scale(1); } }
+  .rfly { position: fixed; z-index: 21; pointer-events: none; font-size: 26px; animation: rfly .9s ease-out forwards; }
+  @keyframes rfly { to { transform: translateY(-120px); opacity: 0; } }
 </style>
 </head>
 <body>
 <header id="hdr" hidden><span class="dot" id="dot"></span><span class="t" id="ptitle"></span><span class="hint" id="pos"></span></header>
 <main id="main"></main>
 <footer>Anonym · Nr3 for PowerPoint</footer>
+<div class="reactbar" id="reactbar" hidden role="toolbar" aria-label="Reaktion senden"></div>
 
-<script src="vendor/peerjs.min.js?v=2026-12-02e"></script>
-<script src="assets/common.js?v=2026-12-02e"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02f"></script>
+<script src="assets/common.js?v=2026-12-02f"></script>
 <script>
 'use strict';
 const main = document.getElementById('main');
@@ -140,6 +150,8 @@ function waiting(text) {
 
 function leave() {
   clearTimeout(retryTimer);
+  $('reactbar').hidden = true;
+  document.body.classList.remove('has-reactbar');
   const p = peer;
   peer = null; conn = null;
   if (p) { try { p.destroy(); } catch { /* egal */ } }
@@ -263,9 +275,36 @@ function retry() {
   retryTimer = setTimeout(connect, 3000);
 }
 
+// ---------------- Emoji-Reaktionen ----------------
+const REACTIONS = ['👍', '❤️', '😂', '👏', '😮', '❓'];
+let lastReact = 0;
+(() => {
+  const bar = $('reactbar');
+  REACTIONS.forEach(e => bar.append(h('button', { type: 'button', 'aria-label': 'Reaktion ' + e, onclick: ev => sendReaction(e, ev.currentTarget) }, e)));
+})();
+function updateReactbar() {
+  const on = !!(state && state.reactions && conn && conn.open);
+  $('reactbar').hidden = !on;
+  document.body.classList.toggle('has-reactbar', on);
+}
+function sendReaction(e, btn) {
+  const now = Date.now();
+  if (now - lastReact < 350 || !conn || !conn.open) return;
+  lastReact = now;
+  try { conn.send({ t: 'react', e }); } catch { return; }
+  btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
+  const r = btn.getBoundingClientRect();
+  const fly = h('span', { class: 'rfly' }, e);
+  fly.style.left = (r.left + r.width / 2 - 13) + 'px';
+  fly.style.top = (r.top - 10) + 'px';
+  document.body.append(fly);
+  fly.addEventListener('animationend', () => fly.remove());
+  if (navigator.vibrate) navigator.vibrate(10);
+}
+
 function onMessage(msg) {
   if (!msg || typeof msg !== 'object') return;
-  if (msg.t === 'state') { state = msg; render(); }
+  if (msg.t === 'state') { state = msg; render(); updateReactbar(); }
   else if (msg.t === 'ack') {
     const r = pending.get(msg.id);
     if (!r) return;

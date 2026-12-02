@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="nr3-version" content="2026-12-02f">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161c">
+<title>Nr3 – Moderator</title>
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02f">
+<style>
+  html, body { min-height: 100%; }
+  body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; touch-action: manipulation; }
+  .mh { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap; position: sticky; top: 0; z-index: 10; }
+  .mh .t { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
+  .mh .spacer { flex: 1; }
+  .mh .pill { background: var(--surface-2); border-radius: 999px; padding: 5px 12px; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mh .timer { display: flex; align-items: center; gap: 4px; }
+  .mh .timer b { font-size: 18px; font-variant-numeric: tabular-nums; min-width: 66px; text-align: center; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); flex: none; }
+  .dot.off { background: var(--danger); }
+  .mgrid { flex: 1; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 18px; padding: 16px; max-width: 1500px; width: 100%; margin: 0 auto; }
+  .label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .label:first-child { margin-top: 0; }
+  .label .badge { text-transform: none; letter-spacing: 0; font-weight: 600; background: #fff3d6; color: #7a4d00; border-radius: 999px; padding: 2px 9px; }
+  .stage { border-radius: 10px; box-shadow: 0 0 0 1px var(--border); }
+  .titlecard { padding: 22px 20px; min-height: 120px; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+  .titlecard .k { color: var(--muted); font-size: 14px; }
+  .titlecard .h { font-size: 26px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+  .titlecard.small .h { font-size: 18px; }
+  .navrow { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; margin-top: 12px; }
+  .navrow .btn { min-height: 64px; font-size: 20px; border-radius: 14px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .actions .btn { min-height: 46px; }
+  .actions .btn.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .notes { padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 80px; max-height: 40vh; overflow: auto; line-height: 1.5; }
+  .notes.empty { color: var(--muted); font-style: italic; }
+  .fsz { margin-left: auto; display: flex; gap: 4px; }
+  .fsz button { border: 1px solid var(--border); background: var(--surface); border-radius: 6px; padding: 2px 8px; cursor: pointer; color: var(--text); text-transform: none; }
+  .res { padding: 12px 14px; }
+  .rrow { margin: 6px 0; }
+  .rrow .top { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+  .rrow .track { height: 9px; background: var(--surface-2); border-radius: 5px; overflow: hidden; margin-top: 3px; }
+  .rrow .fill { height: 100%; background: var(--accent); border-radius: 5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { background: var(--surface-2); border-radius: 999px; padding: 4px 10px; font-size: 14px; }
+  .chip b { color: var(--accent); margin-left: 4px; }
+  .entry { background: var(--surface-2); border-radius: 8px; padding: 7px 10px; margin: 5px 0; font-size: 14px; display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
+  .entry .x { flex: none; margin-left: auto; display: flex; gap: 4px; }
+  .entry .x button { border: 1px solid var(--border); background: var(--surface); border-radius: 6px; padding: 3px 8px; cursor: pointer; color: var(--text); }
+  .entry.answered .txt { text-decoration: line-through; opacity: .6; }
+  .entry .v { font-weight: 700; color: var(--accent); min-width: 34px; }
+  .reacts { display: flex; flex-wrap: wrap; gap: 8px; font-size: 20px; }
+  .reacts span { background: var(--surface-2); border-radius: 999px; padding: 4px 12px; }
+  .reacts small { font-size: 14px; margin-left: 4px; color: var(--muted); }
+  .wait { max-width: 520px; margin: 12vh auto; text-align: center; padding: 0 16px; }
+  .wait .emoji { font-size: 50px; }
+  .wait h1 { font-size: 22px; margin: 10px 0; }
+  #picker { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); z-index: 40; display: none; align-items: center; justify-content: center; padding: 16px; }
+  #picker.show { display: flex; }
+  .picker-box { width: min(520px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; padding: 16px; }
+  .picker-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  #pickerList { overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+  .pick { display: grid; grid-template-columns: 34px 28px 1fr; gap: 6px; align-items: center; text-align: left; padding: 11px 8px; border: 0; border-radius: 8px; background: none; cursor: pointer; font-size: 15px; color: var(--text); }
+  .pick:hover { background: var(--surface-2); }
+  .pick.cur { background: var(--accent-soft); font-weight: 700; }
+  .pick .n { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+  @media (max-width: 900px) {
+    .mgrid { grid-template-columns: 1fr; padding: 12px; gap: 6px; }
+    .mh { padding: 8px 12px; gap: 8px; }
+    .mh .t { max-width: 50vw; }
+  }
+</style>
+</head>
+<body>
+<header class="mh">
+  <span class="dot off" id="dot" title="Verbindung zur Präsentation"></span>
+  <span class="t" id="mtitle">Moderator</span>
+  <span class="pill" id="mpos">–</span>
+  <span class="spacer"></span>
+  <span class="pill" id="maud" title="Verbundene Teilnehmende">👥 0</span>
+  <span class="pill" id="mclock"></span>
+  <span class="pill timer" title="Timer"><b id="mtimer">0:00</b><button class="btn ghost small" id="tToggle" aria-label="Timer anhalten">⏸</button><button class="btn ghost small" id="tReset" aria-label="Timer zurücksetzen">↺</button></span>
+</header>
+<main id="main"></main>
+
+<div id="picker" role="dialog" aria-label="Folien">
+  <div class="card picker-box">
+    <div class="picker-head"><h2 style="font-size:18px">Zu Folie springen</h2><button class="btn small" id="pickerClose">✕</button></div>
+    <div id="pickerList"></div>
+  </div>
+</div>
+
+<script src="vendor/qrcode.js?v=2026-12-02f"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02f"></script>
+<script src="assets/common.js?v=2026-12-02f"></script>
+<script src="assets/canvas.js?v=2026-12-02f"></script>
+<script src="assets/store.js?v=2026-12-02f"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const localId = params.get('id');                       // gleiches Gerät (zweites Fenster)
+const remoteCode = (params.get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const remoteKey = (/[#&]k=([A-Za-z0-9]+)/.exec(location.hash) || [])[1] || '';
+const isLocal = !!localId;
+
+let state = null, slideList = [], pres = null, send = () => {}, built = false;
+let curView = null, nextView = null;
+
+// ---------------- Uhr & Timer ----------------
+let tStart = Date.now(), tPaused = 0, tRunning = true;
+try { const t = JSON.parse(sessionStorage.getItem('nr3-timer') || 'null'); if (t) { tStart = t.s; tPaused = t.p; tRunning = t.r; } } catch { /* egal */ }
+const saveTimer = () => { try { sessionStorage.setItem('nr3-timer', JSON.stringify({ s: tStart, p: tPaused, r: tRunning })); } catch { /* egal */ } };
+function tick() {
+  const ms = tRunning ? Date.now() - tStart : tPaused;
+  const s = Math.floor(ms / 1000), hh = Math.floor(s / 3600), mm = Math.floor(s / 60) % 60, ss = s % 60;
+  $('mtimer').textContent = (hh ? hh + ':' + String(mm).padStart(2, '0') : mm) + ':' + String(ss).padStart(2, '0');
+  $('mclock').textContent = '🕐 ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+}
+setInterval(tick, 1000); tick();
+$('tToggle').onclick = () => {
+  if (tRunning) { tPaused = Date.now() - tStart; tRunning = false; $('tToggle').textContent = '▶'; }
+  else { tStart = Date.now() - tPaused; tRunning = true; $('tToggle').textContent = '⏸'; }
+  saveTimer(); tick();
+};
+$('tReset').onclick = () => { tStart = Date.now(); tPaused = 0; saveTimer(); tick(); };
+if (!tRunning) $('tToggle').textContent = '▶';
+
+// ---------------- Befehle ----------------
+const ctrl = (action, p) => send({ t: 'ctrl', action, params: p || {} });
+
+// ---------------- Aufbau ----------------
+function waitScreen(emoji, title, text, extra) {
+  built = false;
+  const m = $('main');
+  m.className = '';
+  m.innerHTML = '';
+  m.append(h('div', { class: 'wait' }, h('div', { class: 'emoji' }, emoji), h('h1', {}, title), text ? h('p', { class: 'hint' }, text) : null, extra || null));
+}
+
+let notesSize = 17;
+try { notesSize = +localStorage.getItem('nr3-notes-size') || 17; } catch { /* egal */ }
+
+function build() {
+  built = true;
+  const m = $('main');
+  m.className = 'mgrid';
+  m.innerHTML = '';
+  const left = h('section', {},
+    h('div', { class: 'label' }, 'Jetzt auf der Leinwand', h('span', { id: 'curBadge' })),
+    isLocal ? h('div', { class: 'stage', id: 'curStage' }) : h('div', { class: 'card titlecard', id: 'curCard' }),
+    h('div', { class: 'navrow' },
+      h('button', { class: 'btn', id: 'prevBtn', onclick: () => ctrl('prev') }, '◀ Zurück'),
+      h('button', { class: 'btn primary', id: 'nextBtn', onclick: () => ctrl('next') }, 'Weiter ▶')),
+    h('div', { class: 'actions', id: 'actions' }));
+  const right = h('aside', {},
+    h('div', { class: 'label' }, 'Als Nächstes'),
+    isLocal ? h('div', { class: 'stage', id: 'nextStage' }) : h('div', { class: 'card titlecard small', id: 'nextCard' }),
+    h('div', { class: 'label' }, 'Notizen', h('span', { class: 'fsz' },
+      h('button', { onclick: () => setNotes(-2), 'aria-label': 'Notizen kleiner' }, 'A−'),
+      h('button', { onclick: () => setNotes(2), 'aria-label': 'Notizen größer' }, 'A+'))),
+    h('div', { class: 'card notes', id: 'notes' }),
+    h('div', { id: 'resWrap' }, h('div', { class: 'label', id: 'resLabel' }, 'Ergebnisse', h('span', { id: 'resBadge' })), h('div', { class: 'card res', id: 'results' })),
+    h('div', { class: 'label' }, 'Reaktionen'),
+    h('div', { class: 'reacts', id: 'reacts' }));
+  m.append(left, right);
+  $('notes').style.fontSize = notesSize + 'px';
+  if (isLocal) {
+    curView = new SlideView($('curStage'), { admin: true, onModerate: (action, payload) => {
+      if (action === 'deleteWord' && !confirm(`„${payload.word}“ aus der Wortwolke entfernen?`)) return;
+      if (action === 'deleteEntry' && !confirm('Diesen Beitrag entfernen?')) return;
+      ctrl(action, payload);
+    } });
+    nextView = new SlideView($('nextStage'));
+  }
+}
+function setNotes(d) {
+  notesSize = Math.min(34, Math.max(12, notesSize + d));
+  $('notes').style.fontSize = notesSize + 'px';
+  try { localStorage.setItem('nr3-notes-size', String(notesSize)); } catch { /* egal */ }
+}
+
+function render() {
+  if (!state) return;
+  if (!built) build();
+  const st = state, cur = st.cur, sv = st.survey;
+  const info = cur ? TYPE_INFO[cur.type] : null;
+  const interactive = !!(info && info.interactive);
+  $('mtitle').textContent = st.title || 'Moderator';
+  document.title = 'Moderator – ' + (st.title || 'Nr3');
+  $('mpos').textContent = st.slideCount ? `Folie ${st.slideIndex + 1} / ${st.slideCount}` : '–';
+  $('maud').textContent = '👥 ' + st.audience + (sv ? ` · 📋 ${sv.participants}` : '');
+  $('prevBtn').disabled = st.slideIndex <= 0;
+  $('nextBtn').disabled = st.slideIndex >= st.slideCount - 1;
+
+  // Ergebnisse auf der Leinwand verborgen?
+  const hiddenOnScreen = interactive && cur.type !== 'qa' && (sv ? !(sv.released || st.revealed) : (cur.hideResults && !st.revealed));
+  $('curBadge').innerHTML = '';
+  if (st.ui && st.ui.black) $('curBadge').append(h('span', { class: 'badge' }, '⬛ Leinwand ist schwarz'));
+  if (st.ui && st.ui.qr) $('curBadge').append(h('span', { class: 'badge' }, '📲 QR-Code wird gezeigt'));
+
+  // aktuelle & nächste Folie
+  if (isLocal && pres) {
+    const s = pres.slides[st.slideIndex];
+    curView.render({ slide: s, theme: pres.theme, design: designOf(pres), results: st.results, code: st.code, locked: sv ? sv.locked : st.locked, audience: st.audience, hideResults: false });
+    const n = pres.slides[st.slideIndex + 1];
+    if (n) { $('nextStage').style.display = ''; nextView.render({ slide: n, theme: pres.theme, design: designOf(pres), results: null, code: st.code, hideResults: false }); }
+    else { $('nextStage').style.display = 'none'; }
+  } else if (!isLocal) {
+    const c = $('curCard');
+    c.innerHTML = '';
+    c.append(h('div', { class: 'k' }, cur ? TYPE_INFO[cur.type].icon + ' ' + TYPE_INFO[cur.type].label : ''), h('div', { class: 'h' }, cur ? (cur.title || 'Ohne Titel') : '–'));
+    const nc = $('nextCard');
+    nc.innerHTML = '';
+    nc.append(h('div', { class: 'k' }, st.next ? TYPE_INFO[st.next.type].icon + ' ' + TYPE_INFO[st.next.type].label : ''), h('div', { class: 'h' }, st.next ? (st.next.title || 'Ohne Titel') : 'Ende der Präsentation'));
+  }
+
+  // Notizen
+  const notes = $('notes');
+  notes.textContent = cur && cur.notes ? cur.notes : 'Keine Notizen zu dieser Folie.';
+  notes.classList.toggle('empty', !(cur && cur.notes));
+
+  // Ergebnisse
+  $('resWrap').style.display = interactive ? '' : 'none';
+  $('resBadge').innerHTML = '';
+  if (hiddenOnScreen) $('resBadge').append(h('span', { class: 'badge' }, '🙈 auf der Leinwand noch verborgen – nur du siehst sie'));
+  if (interactive) renderResults($('results'), cur, st.results);
+
+  // Knöpfe
+  const a = $('actions');
+  a.innerHTML = '';
+  const btn = (label, action, on, title) => h('button', { class: 'btn' + (on ? ' on' : ''), title: title || '', onclick: () => ctrl(action) }, label);
+  a.append(h('button', { class: 'btn', onclick: openPicker }, '▦ Folien'));
+  if (sv) {
+    a.append(btn(sv.released ? '🙈 Ergebnisse verbergen' : '🏁 Ergebnisse zeigen', 'release', sv.released));
+    a.append(btn(sv.locked ? '🔓 Umfrage öffnen' : '🔒 Umfrage schließen', 'surveyLock', sv.locked));
+  } else if (interactive) {
+    if (cur.hideResults) a.append(btn(st.revealed ? '🙈 Ergebnisse verbergen' : '👁 Ergebnisse zeigen', 'reveal', st.revealed));
+    a.append(btn(st.locked ? '🔓 Abstimmung öffnen' : '🔒 Abstimmung schließen', 'lock', st.locked));
+  }
+  a.append(btn('⬛ Schwarzbild', 'black', st.ui && st.ui.black));
+  a.append(btn('📲 QR auf Leinwand', 'qr', st.ui && st.ui.qr));
+  a.append(btn(st.reactionsOff ? '😶 Reaktionen aus' : '😀 Reaktionen an', 'reactions', !st.reactionsOff, 'Emoji-Reaktionen des Publikums ein/aus'));
+
+  // Reaktionen
+  const r = $('reacts');
+  r.innerHTML = '';
+  const entries = Object.entries(st.reactions || {}).sort((x, y) => y[1] - x[1]);
+  if (!entries.length) r.append(h('span', { class: 'hint', style: { background: 'none', fontSize: '14px', padding: 0 } }, st.reactionsOff ? 'Reaktionen sind ausgeschaltet.' : 'Noch keine Reaktionen.'));
+  entries.forEach(([e, n]) => r.append(h('span', {}, e, h('small', {}, String(n)))));
+}
+
+function renderResults(box, cur, r) {
+  box.innerHTML = '';
+  if (!r) { box.append(h('p', { class: 'hint' }, 'Noch keine Antworten.')); return; }
+  const sum = a => a.reduce((x, y) => x + y, 0);
+  if (r.type === 'choice' || r.type === 'scale') {
+    const labels = r.type === 'choice' ? (cur.options || r.counts.map((_, i) => 'Option ' + (i + 1))) : r.counts.map((_, i) => String(i + 1));
+    const total = r.type === 'choice' ? sum(r.counts) : r.voters;
+    labels.forEach((l, i) => box.append(h('div', { class: 'rrow' },
+      h('div', { class: 'top' }, h('span', {}, l), h('b', {}, `${r.counts[i]} · ${pct(r.counts[i], total)} %`)),
+      h('div', { class: 'track' }, h('div', { class: 'fill', style: { width: pct(r.counts[i], total) + '%' } })))));
+    box.append(h('p', { class: 'hint', style: { margin: '8px 0 0' } }, plural(r.voters, 'Stimme', 'Stimmen') + (r.type === 'scale' && r.average != null ? ' · Durchschnitt ' + r.average.toFixed(1).replace('.', ',') : '')));
+  } else if (r.type === 'wordcloud') {
+    if (!r.words.length) { box.append(h('p', { class: 'hint' }, 'Noch keine Wörter.')); return; }
+    box.append(h('div', { class: 'chips' }, r.words.slice(0, 25).map(w => h('span', { class: 'chip' }, w.word, h('b', {}, w.count)))));
+  } else if (r.type === 'open') {
+    if (!r.entries.length) { box.append(h('p', { class: 'hint' }, 'Noch keine Antworten.')); return; }
+    box.append(h('p', { class: 'hint', style: { margin: '0 0 4px' } }, plural(r.total, 'Antwort', 'Antworten')));
+    [...r.entries].reverse().slice(0, 15).forEach(e => box.append(h('div', { class: 'entry' }, h('span', { class: 'txt' }, e.text),
+      h('span', { class: 'x' }, h('button', { title: 'Entfernen', onclick: () => { if (confirm('Diesen Beitrag entfernen?')) ctrl('deleteEntry', { slideId: cur.id, entryId: e.id }); } }, '✕')))));
+  } else if (r.type === 'qa') {
+    if (!r.questions.length) { box.append(h('p', { class: 'hint' }, 'Noch keine Fragen.')); return; }
+    r.questions.slice(0, 15).forEach(q => box.append(h('div', { class: 'entry' + (q.answered ? ' answered' : '') },
+      h('span', { class: 'v' }, '▲ ' + q.votes), h('span', { class: 'txt' }, q.text),
+      h('span', { class: 'x' },
+        h('button', { title: 'Als beantwortet markieren', onclick: () => ctrl('answered', { slideId: cur.id, entryId: q.id }) }, '✓'),
+        h('button', { title: 'Entfernen', onclick: () => { if (confirm('Diese Frage entfernen?')) ctrl('deleteEntry', { slideId: cur.id, entryId: q.id }); } }, '✕')))));
+  }
+}
+
+// ---------------- Folienübersicht ----------------
+function openPicker() {
+  const list = $('pickerList');
+  list.innerHTML = '';
+  const items = slideList.length ? slideList : (pres ? pres.slides.map(s => ({ type: s.type, title: s.title })) : []);
+  items.forEach((sl, i) => list.append(h('button', { class: 'pick' + (state && state.slideIndex === i ? ' cur' : ''), onclick: () => { ctrl('goto', { index: i }); $('picker').classList.remove('show'); } },
+    h('span', { class: 'n' }, String(i + 1)), h('span', {}, TYPE_INFO[sl.type] ? TYPE_INFO[sl.type].icon : ''), h('span', {}, sl.title || (TYPE_INFO[sl.type] ? TYPE_INFO[sl.type].label : '')))));
+  $('picker').classList.add('show');
+  const c = list.querySelector('.cur');
+  if (c) c.scrollIntoView({ block: 'center' });
+}
+$('pickerClose').onclick = () => $('picker').classList.remove('show');
+$('picker').addEventListener('click', e => { if (e.target === $('picker')) $('picker').classList.remove('show'); });
+
+// Tastatur (optional – alles geht auch per Knopf)
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); ctrl('next'); }
+  else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); ctrl('prev'); }
+});
+
+function onMsg(m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.t === 'mod') { state = m; $('dot').classList.remove('off'); render(); }
+  else if (m.t === 'slides') { slideList = Array.isArray(m.list) ? m.list : []; }
+  else if (m.t === 'denied') { waitScreen('🔑', 'Zugang verweigert', 'Der Link zur Fernbedienung ist ungültig. Bitte in der Präsentation über „🎤 Moderator“ neu öffnen.'); }
+}
+
+// ---------------- Verbindung: gleiches Gerät ----------------
+async function startLocal() {
+  try {
+    pres = await Store.get(localId);
+    if (pres) await Store.preload(pres);
+  } catch { /* Vorschau ohne Folien */ }
+  let lastSeen = 0;
+  const ch = new BroadcastChannel('nr3-mod-' + localId);
+  send = m => ch.postMessage(m);
+  ch.onmessage = e => { lastSeen = Date.now(); onMsg(e.data); };
+  const hello = () => send({ t: 'hello' });
+  hello();
+  // Läuft die Präsentation? Sonst Hinweis mit Startknopf
+  setInterval(() => {
+    if (Date.now() - lastSeen > 4000) {
+      $('dot').classList.add('off');
+      if (!state || built) {
+        state = null;
+        waitScreen('▶', 'Die Präsentation läuft noch nicht', 'Starte die Präsentation – diese Ansicht verbindet sich dann automatisch.',
+          h('button', { class: 'btn primary big-btn', style: { marginTop: '12px' }, onclick: () => window.open('present.html?id=' + encodeURIComponent(localId), 'nr3-present') }, '▶ Präsentation starten'));
+      }
+      hello();
+    }
+  }, 2000);
+  // Änderungen aus dem Editor übernehmen (Vorschau)
+  if (Store.channel) Store.channel.addEventListener('message', async e => {
+    if (e.data && e.data.t === 'saved' && e.data.id === localId) { pres = await Store.get(localId); await Store.preload(pres); if (curView) curView.key = null; if (nextView) nextView.key = null; render(); }
+  });
+  waitScreen('⏳', 'Verbinde mit der Präsentation …');
+}
+
+// ---------------- Verbindung: Handy als Fernbedienung ----------------
+let peer = null, retryTimer = null;
+function startRemote() {
+  clearTimeout(retryTimer);
+  if (peer) { try { peer.destroy(); } catch { /* egal */ } }
+  if (!window.Peer) { waitScreen('📡', 'Verbindung nicht möglich', 'Die Verbindungs-Bibliothek konnte nicht geladen werden.'); return; }
+  if (!state) waitScreen('⏳', 'Verbinde mit der Präsentation …', 'Raum ' + remoteCode);
+  const p = new window.Peer(peerOptions());
+  peer = p;
+  let opened = false;
+  const again = (why) => {
+    if (peer !== p) return;
+    $('dot').classList.add('off');
+    if (!state) waitScreen('🔍', 'Präsentation nicht erreichbar', why + ' Neuer Versuch in wenigen Sekunden …',
+      h('button', { class: 'btn primary big-btn', style: { marginTop: '12px' }, onclick: startRemote }, 'Jetzt nochmal versuchen'));
+    retryTimer = setTimeout(startRemote, 4000);
+  };
+  const timer = setTimeout(() => { if (!opened) again('Keine Verbindung zustande gekommen.'); }, 20000);
+  p.on('open', () => {
+    const c = p.connect(PEER_PREFIX + remoteCode, { serialization: 'json', reliable: true });
+    c.on('open', () => {
+      if (peer !== p) return;
+      opened = true; clearTimeout(timer);
+      send = m => { try { if (c.open) c.send(m); } catch { /* egal */ } };
+      c.send({ t: 'remote', key: remoteKey });
+    });
+    c.on('data', onMsg);
+    c.on('close', () => { if (peer === p) again('Verbindung getrennt.'); });
+  });
+  p.on('error', err => {
+    if (peer !== p || opened) return;
+    clearTimeout(timer);
+    again(err && err.type === 'peer-unavailable' ? 'Der Raum ist gerade nicht geöffnet – läuft die Präsentation?' : 'Verbindung fehlgeschlagen.');
+  });
+}
+
+if (isLocal) startLocal();
+else if (remoteCode && remoteKey) startRemote();
+else waitScreen('🎤', 'Moderator-Ansicht', 'Öffne diese Ansicht in der Präsentation über „🎤 Moderator“ – im zweiten Fenster oder per QR-Code auf dem Handy.');
+</script>
+</body>
+</html>
