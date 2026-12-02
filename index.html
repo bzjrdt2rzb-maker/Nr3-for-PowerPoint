@@ -2,12 +2,12 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02b">
+<meta name="nr3-version" content="2026-12-02c">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#3b5bdb">
 <title>Mitmachen</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02b">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02c">
 <style>
   body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
   header { padding: 14px 18px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -19,6 +19,19 @@
   .center { text-align: center; }
   .codebox { margin-top: 12vh; }
   .codebox input { font-size: 34px; text-align: center; letter-spacing: .3em; padding: 14px; text-transform: uppercase; font-weight: 700; }
+  .sv-progress { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .sv-progress .track { flex: 1; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+  .sv-progress .fill { height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s; }
+  .sv-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 24px; }
+  .sv-nav .btn { padding: 12px 18px; border-radius: 12px; font-size: 16px; }
+  .sv-list { margin-top: 20px; display: flex; flex-direction: column; gap: 8px; }
+  .sv-item { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-size: 15px; }
+  .sv-check { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); font-size: 13px; color: var(--muted); }
+  .sv-check.ok { background: var(--accent); color: var(--accent-text); }
+  .sv-card { padding: 14px 16px; margin: 14px 0; }
+  .sv-card h2 { font-size: 16px; margin-bottom: 10px; color: var(--text); text-transform: none; letter-spacing: 0; }
+  .sv-result { margin-top: 0; }
+  .sv-entry { background: var(--surface-2); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; font-size: 14px; overflow-wrap: anywhere; }
   .studio-link { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 14px; }
   .big-btn { width: 100%; padding: 15px; font-size: 17px; margin-top: 14px; border-radius: 12px; }
   .opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 15px 16px; margin-bottom: 10px; border-radius: 12px;
@@ -61,8 +74,8 @@
 <main id="main"></main>
 <footer>Anonym · Nr3 for PowerPoint</footer>
 
-<script src="vendor/peerjs.min.js?v=2026-12-02b"></script>
-<script src="assets/common.js?v=2026-12-02b"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02c"></script>
+<script src="assets/common.js?v=2026-12-02c"></script>
 <script>
 'use strict';
 const main = document.getElementById('main');
@@ -81,6 +94,8 @@ function getPid() {
 const pid = getPid();
 
 let code = null, state = null, renderedKey = null, busy = false;
+// Umfrage-Modus: aktuell bearbeitete Frage und Rückruf nach einer Antwort
+let activeSlideId = null, afterAnswer = null, sStep = 0, sDone = false;
 let peer = null, conn = null, everConnected = false, retryTimer = null, reqId = 0;
 const pending = new Map();
 
@@ -127,6 +142,8 @@ function leave() {
 
 function start(c) {
   code = c;
+  sStep = 0; sDone = false;
+  loadStep();
   everConnected = false;
   $('hdr').hidden = false;
   $('ptitle').textContent = 'Raum ' + code;
@@ -195,18 +212,35 @@ async function respond(body) {
     const id = ++reqId;
     await new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
-      conn.send(Object.assign({ t: 'respond', id, slideId: state.slide.id }, body));
+      conn.send(Object.assign({ t: 'respond', id, slideId: activeSlideId || (state.slide && state.slide.id) }, body));
       setTimeout(() => { if (pending.delete(id)) reject(new Error('Keine Antwort – bitte nochmal versuchen.')); }, 8000);
     });
+    if (afterAnswer) setTimeout(() => afterAnswer && afterAnswer(body), 0);
     return true;
   } catch (e) { toast(e.message); return false; }
   finally { busy = false; }
+}
+
+// Akzentfarbe der Präsentation übernehmen
+function applyAccent(c) {
+  const root = document.documentElement.style;
+  if (!c || !/^#[0-9a-f]{6}$/i.test(c)) { ['--accent', '--accent-soft', '--accent-text'].forEach(v => root.removeProperty(v)); return; }
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  root.setProperty('--accent', c);
+  root.setProperty('--accent-text', lum > 0.6 ? '#111' : '#fff');
+  root.setProperty('--accent-soft', `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},0.16)`);
+  const tc = document.querySelector('meta[name=theme-color]');
+  if (tc) tc.content = c;
 }
 function render() {
   const s = state.slide;
   $('ptitle').textContent = state.title;
   $('pos').textContent = state.slideCount ? `${state.slideIndex + 1}/${state.slideCount}` : '';
   document.title = state.title + ' – Mitmachen';
+  applyAccent(state.accent);
+  if (state.survey) { renderSurvey(); return; }
+  activeSlideId = null; afterAnswer = null;
 
   // Eingabebereich nur neu aufbauen, wenn sich Folie/Status ändert – sonst gehen Eingaben verloren
   const key = JSON.stringify([s, state.locked, s && s.type !== 'qa' ? state.me : null]);
@@ -299,14 +333,79 @@ const INPUTS = {
   },
 };
 
+// ---------------- Umfrage-Modus: Fragebogen ----------------
+const answered = (q, m) => !!m && ({ choice: (m.selected || []).length, scale: m.value, wordcloud: (m.words || []).length, open: m.count, qa: (m.mine || []).length || (m.voted || []).length }[q.type]);
+
+function saveStep() { try { sessionStorage.setItem('nr3-step-' + code, JSON.stringify([sStep, sDone])); } catch { /* egal */ } }
+function loadStep() { try { const v = JSON.parse(sessionStorage.getItem('nr3-step-' + code) || 'null'); if (v) { sStep = v[0] | 0; sDone = !!v[1]; } } catch { /* egal */ } }
+function goStep(i) {
+  const n = state.survey.questions.length;
+  if (i >= n) { sDone = true; sStep = n - 1; } else { sDone = false; sStep = Math.max(0, i); }
+  saveStep();
+  renderedKey = null;
+  render();
+  window.scrollTo(0, 0);
+}
+
+function renderSurvey() {
+  const sv = state.survey, qs = sv.questions, me = state.surveyMe || {};
+  if (sStep >= qs.length) sStep = Math.max(0, qs.length - 1);
+  const mode = !qs.length ? 'empty' : sv.released ? 'results' : sv.locked ? 'closed' : sDone ? 'done' : 'q';
+  const q = mode === 'q' ? qs[sStep] : null;
+  const count = qs.filter(x => answered(x, me[x.id])).length;
+  $('pos').textContent = mode === 'q' ? `${sStep + 1}/${qs.length}` : '';
+  const key = JSON.stringify([mode, qs.map(x => [x.id, x.title, x.options, x.max]), sStep,
+    q && q.type !== 'qa' ? me[q.id] : null, mode === 'results' ? sv.results : null, mode === 'done' ? count : null]);
+  if (key !== renderedKey) {
+    renderedKey = key;
+    main.innerHTML = '';
+    activeSlideId = q ? q.id : null;
+    afterAnswer = null;
+    if (mode === 'empty') {
+      main.append(h('div', { class: 'waiting' }, h('div', { class: 'emoji' }, '⏳'), h('h1', {}, 'Gleich geht\'s los')));
+    } else if (mode === 'q') {
+      main.append(h('div', { class: 'sv-progress' }, h('span', {}, `Frage ${sStep + 1} von ${qs.length}`), h('div', { class: 'track' }, h('div', { class: 'fill', style: { width: ((sStep + 1) / qs.length * 100) + '%' } }))));
+      main.append(h('h1', {}, q.title || 'Frage'));
+      main.append(INPUTS[q.type](q, me[q.id] || {}, false));
+      main.append(h('div', { class: 'results', id: 'results' }));
+      const last = sStep === qs.length - 1;
+      main.append(h('div', { class: 'sv-nav' },
+        sStep > 0 ? h('button', { class: 'btn', onclick: () => goStep(sStep - 1) }, '← Zurück') : h('span'),
+        h('button', { class: 'btn primary', onclick: () => goStep(sStep + 1) }, last ? 'Fertig ✓' : (answered(q, me[q.id]) ? 'Weiter →' : 'Überspringen →'))));
+      // Auswahl & Skala: nach dem Absenden automatisch weiter
+      if (q.type === 'choice' || q.type === 'scale') afterAnswer = () => setTimeout(() => { if (activeSlideId === q.id) goStep(sStep + 1); }, 450);
+    } else if (mode === 'done') {
+      main.append(h('div', { class: 'waiting', style: { marginTop: '8vh' } }, h('div', { class: 'emoji' }, '✅'), h('h1', {}, 'Danke fürs Mitmachen!'),
+        h('p', {}, `Du hast ${count} von ${qs.length} Fragen beantwortet.`),
+        h('p', { class: 'hint' }, 'Die Ergebnisse siehst du am Ende der Präsentation – diese Seite aktualisiert sich dann automatisch.')));
+      main.append(h('div', { class: 'sv-list' }, qs.map((x, i) => h('button', { class: 'sv-item', onclick: () => goStep(i) },
+        h('span', { class: 'sv-check' + (answered(x, me[x.id]) ? ' ok' : '') }, answered(x, me[x.id]) ? '✓' : String(i + 1)), h('span', {}, x.title || 'Frage ' + (i + 1)), h('span', { class: 'hint' }, 'ändern')))));
+    } else if (mode === 'closed') {
+      main.append(h('div', { class: 'waiting' }, h('div', { class: 'emoji' }, '🔒'), h('h1', {}, 'Die Umfrage ist geschlossen'), 'Die Ergebnisse kommen gleich.'));
+    } else {
+      main.append(h('h1', { style: { marginBottom: '4px' } }, '🏁 Ergebnisse'), h('p', { class: 'hint' }, state.title));
+      qs.forEach(x => {
+        const box = h('div', { class: 'results sv-result' });
+        main.append(h('div', { class: 'card sv-card' }, h('h2', {}, x.title || 'Frage'), box));
+        renderResultsInto(box, x, sv.results[x.id], me[x.id], { heading: false, entries: true });
+      });
+    }
+  }
+  if (mode === 'q' && q.type === 'qa') renderResultsInto($('results'), q, sv.results[q.id], me[q.id]);
+}
+
 // ---------------- Ergebnisse ----------------
 function renderResults() {
   const box = $('results');
   if (!box) return;
-  const s = state.slide, r = state.results;
+  renderResultsInto(box, state.slide, state.results, state.me);
+}
+
+function renderResultsInto(box, s, r, me, opts = {}) {
+  if (!box) return;
   box.innerHTML = '';
   if (s.type === 'qa') {
-    const me = state.me || { voted: [], mine: [] };
+    me = me || { voted: [], mine: [] };
     const qs = r ? r.questions : [];
     if (!qs.length) { box.append(h('p', { class: 'hint center' }, 'Noch keine Fragen.')); return; }
     for (const q of qs) {
@@ -318,7 +417,7 @@ function renderResults() {
     return;
   }
   if (!r) return;
-  box.append(h('h2', {}, 'Ergebnisse'));
+  if (opts.heading !== false) box.append(h('h2', {}, 'Ergebnisse'));
   if (r.type === 'choice' || r.type === 'scale') {
     const labels = r.type === 'choice' ? s.options : r.counts.map((_, i) => String(i + 1));
     const total = r.type === 'choice' ? r.counts.reduce((a, b) => a + b, 0) : r.voters;
@@ -330,7 +429,10 @@ function renderResults() {
   } else if (r.type === 'wordcloud') {
     box.append(h('div', { class: 'chips' }, r.words.slice(0, 30).map(w => h('span', { class: 'chip' }, w.word, h('b', {}, w.count)))));
   } else if (r.type === 'open') {
-    box.append(h('p', { class: 'hint' }, plural(r.total, 'Antwort', 'Antworten') + ' insgesamt – siehe Leinwand.'));
+    if (opts.entries) {
+      r.entries.slice(-30).reverse().forEach(e => box.append(h('div', { class: 'sv-entry' }, e.text)));
+      if (!r.entries.length) box.append(h('p', { class: 'hint' }, 'Keine Antworten.'));
+    } else box.append(h('p', { class: 'hint' }, plural(r.total, 'Antwort', 'Antworten') + ' insgesamt – siehe Leinwand.'));
   }
 }
 

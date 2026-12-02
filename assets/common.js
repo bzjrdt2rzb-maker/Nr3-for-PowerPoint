@@ -3,7 +3,7 @@
 
 // Versionsprüfung: Seite und Programmdateien müssen zusammenpassen (sonst einmal neu laden,
 // z. B. wenn der Browser noch alte Dateien zwischengespeichert hat)
-const APP_VERSION = '2026-12-02b';
+const APP_VERSION = '2026-12-02c';
 (() => {
   const meta = document.querySelector('meta[name="nr3-version"]');
   const pageVersion = meta && meta.content;
@@ -299,11 +299,13 @@ class SlideView {
   }
 
   /**
-   * @param {object} o  { slide, theme, results, code, joinUrl, locked, hideResults, index, count, audience, showJoin }
+   * @param {object} o  { slide, theme, design, results, code, locked, hideResults, hiddenText, audience, showJoin }
+   *   design: Design aus einer importierten PowerPoint (Hintergrund, Grafiken, Farben, Schriften, Bereiche)
    */
   render(o) {
     const slide = o.slide;
     this.stage.dataset.theme = o.theme || 'light';
+    this.applyPalette(o.design);
     if (!slide) {
       this.stage.innerHTML = '';
       this.stage.append(h('div', { class: 's-inner s-cover' }, h('div', { class: 's-title s-placeholder' }, 'Keine Folien')));
@@ -311,7 +313,7 @@ class SlideView {
       return;
     }
     const info = TYPE_INFO[slide.type];
-    const key = JSON.stringify([slide, o.code, o.joinUrl, o.theme, !!o.hideResults, o.showJoin !== false]);
+    const key = JSON.stringify([slide, o.code, o.theme, o.design ? o.design.id : '', !!o.hideResults, o.hiddenText || '', o.showJoin !== false]);
     if (key !== this.key) {
       this.key = key;
       this.build(o);
@@ -324,6 +326,25 @@ class SlideView {
         if (o.audience != null) this.meta.append(h('span', { class: 's-badge' }, `👥 ${o.audience} online`));
       }
     }
+  }
+
+  /** Farben & Schriften der Präsentation als CSS-Variablen setzen (oder entfernen) */
+  applyPalette(design) {
+    const st = this.stage.style;
+    const names = ['--s-bg', '--s-text', '--s-muted', '--s-accent', '--s-panel', '--s-font', '--s-head-font', '--c1', '--c2', '--c3', '--c4', '--c5', '--c6', '--c7', '--c8'];
+    const p = design && design.palette;
+    this.stage.classList.toggle('designed', !!p);
+    if (!p) { names.forEach(n => st.removeProperty(n)); return; }
+    st.setProperty('--s-bg', p.bg);
+    st.setProperty('--s-text', p.text);
+    st.setProperty('--s-muted', p.muted);
+    st.setProperty('--s-accent', p.accent);
+    st.setProperty('--s-panel', p.panel);
+    const fc = typeof Canvas !== 'undefined' ? Canvas.fontCss : (f => (f ? `"${f}", sans-serif` : 'inherit'));
+    st.setProperty('--s-font', p.font ? fc(p.font) : 'inherit');
+    st.setProperty('--s-head-font', p.headFont ? fc(p.headFont) : 'inherit');
+    const cols = p.colors.length ? p.colors : [p.accent];
+    for (let i = 0; i < 8; i++) st.setProperty('--c' + (i + 1), cols[i % cols.length]);
   }
 
   build(o) {
@@ -341,16 +362,13 @@ class SlideView {
       return;
     }
 
+    if (o.design && typeof Canvas !== 'undefined' && (info.interactive || slide.type === 'join' || slide.type === 'content')) {
+      this.buildDesigned(o, o.design);
+      return;
+    }
+
     if (slide.type === 'join') {
-      const url = shortJoinUrl();
-      st.append(h('div', { class: 's-inner s-joinslide' },
-        h('div', { class: 'js-text' },
-          h('div', { class: 's-title' }, slide.title || 'Macht mit!'),
-          h('div', { class: 'js-step' }, '1. Handy-Kamera auf den QR-Code richten'),
-          h('div', { class: 'js-step' }, '2. oder ', h('b', {}, url), ' öffnen'),
-          h('div', { class: 'js-step' }, '3. Code eingeben:'),
-          h('div', { class: 'js-code' }, o.code ? formatCode(o.code) : '…')),
-        h('div', { class: 'js-qr', html: o.code ? qrSvg(joinLink(o.code)) : '' })));
+      st.append(h('div', { class: 's-inner s-joinslide' }, joinText(slide, o.code), h('div', { class: 'js-qr', html: o.code ? qrSvg(joinLink(o.code)) : '' })));
       return;
     }
 
@@ -382,13 +400,69 @@ class SlideView {
     inner.append(h('div', { class: 's-title' + (slide.title ? '' : ' s-placeholder') }, slide.title || 'Deine Frage …'));
     this.resultBox = h('div', { class: 's-body' });
     inner.append(this.resultBox);
-    if (o.showJoin !== false) {
-      st.append(h('div', { class: 's-join' },
-        h('div', { class: 'qr', html: o.code ? qrSvg(joinLink(o.code)) : '' }),
-        h('div', {}, 'Mitmachen auf', h('div', { class: 'url' }, shortJoinUrl()), o.code ? ['Code ', h('b', {}, formatCode(o.code))] : 'Raum wird geöffnet …')));
-    }
+    if (o.showJoin !== false) st.append(joinBox(o.code));
     this.meta = h('div', { class: 's-meta' });
     st.append(this.meta);
+    this.renderer = RENDERERS[slide.type](slide, this.ctx);
+    this.showingEmpty = null;
+  }
+
+  /** Folie im Design der importierten PowerPoint: Hintergrund + Vorlagen-Grafiken, Titel- und Inhaltsbereich */
+  buildDesigned(o, d) {
+    const { slide } = o;
+    const info = TYPE_INFO[slide.type];
+    const st = this.stage;
+    st.classList.remove('interactive');
+    const { wrap, cv } = Canvas.render({ aspect: d.aspect, bg: d.bg, items: d.items });
+    st.append(wrap);
+    const T = d.title, B = d.body, ar = d.aspect;
+    const place = (el, r) => Object.assign(el.style, { left: r.x + '%', top: r.y + '%', width: r.w + '%', height: r.h + '%' });
+    const lay = h('div', { class: 's-design' });
+    cv.append(lay);
+
+    // Titel (Position und Format aus der Vorlage)
+    let titleW = T.w;
+    let join = null;
+    if (info.interactive && o.showJoin !== false) {
+      const q = Math.min(Math.max((T.h / ar) * 0.8, 6), 10.5); // QR-Größe in cqw
+      join = joinBox(o.code, q);
+      join.classList.add('d-join');
+      Object.assign(join.style, { right: (100 - T.x - T.w) + '%', top: `calc(${T.y + T.h / 2}% - ${q / 2 + 0.6}cqw)` });
+      titleW = Math.max(T.w * 0.4, T.w - q - 19);
+    }
+    const title = h('div', { class: 'd-title' + (slide.title ? '' : ' s-placeholder') }, h('div', {}, slide.title || (info.interactive ? 'Deine Frage …' : slide.type === 'join' ? 'Macht mit!' : 'Titel')));
+    place(title, Object.assign({}, T, { w: titleW }));
+    Object.assign(title.style, {
+      fontSize: T.size + 'cqw', fontWeight: T.bold ? '700' : '400', fontStyle: T.italic ? 'italic' : '',
+      textAlign: T.align, color: T.color || '', alignItems: { t: 'flex-start', ctr: 'center', b: 'flex-end' }[T.anchor] || 'center',
+      justifyContent: { left: 'flex-start', center: 'center', right: 'flex-end' }[T.align] || 'flex-start',
+      textTransform: T.caps ? 'uppercase' : '', fontFamily: T.font ? Canvas.fontCss(T.font) : '',
+    });
+    lay.append(title);
+    if (join) lay.append(join);
+
+    const body = h('div', { class: 's-body d-body' });
+    place(body, B);
+    if (B.color) body.style.color = B.color;
+    if (B.font) body.style.fontFamily = Canvas.fontCss(B.font);
+    lay.append(body);
+
+    if (slide.type === 'join') {
+      body.classList.add('s-joinslide');
+      const txt = joinText(slide, o.code, true);
+      body.append(txt, h('div', { class: 'js-qr', html: o.code ? qrSvg(joinLink(o.code)) : '' }));
+      return;
+    }
+    if (slide.type === 'content') {
+      const text = h('div', { class: 's-text', html: textToHtml(slide.text) });
+      if (slide.image) body.append(h('div', { class: 's-split' }, text, h('img', { src: imgSrc(slide.image), alt: '' })));
+      else body.append(text);
+      return;
+    }
+    this.resultBox = body;
+    this.meta = h('div', { class: 's-meta d-meta' });
+    Object.assign(this.meta.style, { left: B.x + '%', top: `calc(${Math.min(96, B.y + B.h)}% - 3.2cqw)` });
+    lay.append(this.meta);
     this.renderer = RENDERERS[slide.type](slide, this.ctx);
     this.showingEmpty = null;
   }
@@ -399,7 +473,7 @@ class SlideView {
     if (o.hideResults && o.slide.type !== 'qa') {
       const n = r ? r.voters : 0;
       this.resultBox.innerHTML = '';
-      this.resultBox.append(h('div', { class: 'r-hidden' }, h('div', { class: 'big' }, String(n)), n === 1 ? 'Antwort' : 'Antworten', h('div', { style: { fontSize: '1.5cqw', marginTop: '1.5cqw' } }, 'Ergebnisse werden gleich gezeigt')));
+      this.resultBox.append(h('div', { class: 'r-hidden' }, h('div', { class: 'big' }, String(n)), n === 1 ? 'Antwort' : 'Antworten', h('div', { style: { fontSize: '1.5cqw', marginTop: '1.5cqw' } }, o.hiddenText || 'Ergebnisse werden gleich gezeigt')));
       this.showingEmpty = 'hidden';
       return;
     }
@@ -415,6 +489,24 @@ class SlideView {
     }
     this.renderer.update(r);
   }
+}
+
+/** Kasten "Mitmachen auf … Code …" (oben rechts auf Abstimmungsfolien) */
+function joinBox(code, qrSize) {
+  const qr = h('div', { class: 'qr', html: code ? qrSvg(joinLink(code)) : '' });
+  if (qrSize) { qr.style.width = qrSize + 'cqw'; qr.style.height = qrSize + 'cqw'; }
+  return h('div', { class: 's-join' }, qr,
+    h('div', {}, 'Mitmachen auf', h('div', { class: 'url' }, shortJoinUrl()), code ? ['Code ', h('b', {}, formatCode(code))] : 'Raum wird geöffnet …'));
+}
+
+/** Text der Einladungsfolie */
+function joinText(slide, code, noTitle) {
+  return h('div', { class: 'js-text' },
+    noTitle ? null : h('div', { class: 's-title' }, slide.title || 'Macht mit!'),
+    h('div', { class: 'js-step' }, '1. Handy-Kamera auf den QR-Code richten'),
+    h('div', { class: 'js-step' }, '2. oder ', h('b', {}, shortJoinUrl()), ' öffnen'),
+    h('div', { class: 'js-step' }, '3. Code eingeben:'),
+    h('div', { class: 'js-code' }, code ? formatCode(code) : '…'));
 }
 
 function formatCode(code) {

@@ -25,6 +25,24 @@ Keine Installation, kein Konto: einfach den Link öffnen.
    Raumcode; vorab verschickte Links funktionieren, sobald du präsentierst.
 5. Ergebnisse erscheinen live; am Ende als **CSV (Excel)** herunterladen.
 
+### Umfrage-Modus: „Umfrage am Anfang, Ergebnisse am Ende“
+
+Im Editor **📋 Umfrage-Modus** einschalten. Dann gilt:
+
+- Wer beitritt, bekommt sofort **alle Fragen als Fragebogen** aufs Handy (Schritt für Schritt, im eigenen Tempo) –
+  unabhängig davon, welche Folie gerade läuft. Antworten lassen sich bis zum Schluss ändern.
+- Die Abstimmungsfolien zeigen währenddessen nur, **wie viele geantwortet** haben.
+- Am Ende in der Präsentation **🏁 Ergebnisse zeigen** (Taste `R`): Die Umfrage wird geschlossen, alle
+  Abstimmungsfolien zeigen ihre Ergebnisse, und die Handys zeigen die Auswertung aller Fragen.
+- Hilfen im Menü: „Einladungsfolie an den Anfang“, „Abstimmungsfolien ans Ende verschieben“, „Alle Antworten löschen“.
+
+### Design aus der PowerPoint
+
+Beim Import einer .pptx wird das Design der Vorlage übernommen (**Design: aus PowerPoint**): Hintergrund,
+Logos und Balken des Masters, Farbpalette, Schriften sowie Position und Format des Titels. Abstimmungs-, Text- und
+Einladungsfolien sehen dann aus wie die übrigen Folien – Diagramme und Wortwolken nutzen die Farben der Vorlage,
+und auch die Handys des Publikums übernehmen die Akzentfarbe.
+
 ## Folientypen
 
 | Typ | Wofür |

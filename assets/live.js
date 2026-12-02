@@ -99,6 +99,12 @@ function publicSlide(slide) {
 }
 
 function handleResponse(pres, live, slide, pid, body) {
+  if (pres.surveyMode) {
+    // Umfrage-Modus: alle Fragen gleichzeitig beantwortbar, unabhängig von der aktuellen Folie
+    slide = pres.slides.find(x => x.id === body.slideId && INTERACTIVE.includes(x.type));
+    if (!slide) return 'Diese Frage gibt es nicht mehr.';
+    if (live.surveyLocked) return 'Die Umfrage ist geschlossen.';
+  }
   if (!slide || slide.id !== body.slideId) return 'Diese Frage ist nicht mehr aktiv.';
   if (!INTERACTIVE.includes(slide.type)) return 'Keine Abstimmung auf dieser Folie.';
   if (live.locked[slide.id]) return 'Die Abstimmung ist geschlossen.';
@@ -189,16 +195,47 @@ class LiveRoom {
       results: aggregate(this.live, slide),
       audience: this.audience(),
       status: this.status, statusText: this.statusText,
+      survey: this.pres.surveyMode ? { released: !!this.live.released, locked: !!this.live.surveyLocked, participants: this.surveyParticipants(), questions: this.questions().length } : null,
     };
+  }
+
+  // ----- Umfrage-Modus
+  questions() { return this.pres.slides.filter(x => INTERACTIVE.includes(x.type)); }
+  surveyParticipants() {
+    const pids = new Set();
+    for (const q of this.questions()) {
+      const r = this.live.responses[q.id];
+      if (!r) continue;
+      if (r.byPid) for (const [pid, v] of Object.entries(r.byPid)) if (v != null && (!Array.isArray(v) || v.length)) pids.add(pid);
+      if (r.entries) for (const e of r.entries) pids.add(e.pid);
+      if (r.questions) for (const q2 of r.questions) { pids.add(q2.pid); q2.votes.forEach(v => pids.add(v)); }
+    }
+    return pids.size;
+  }
+  surveyBase() {
+    const qs = this.questions();
+    const released = !!this.live.released;
+    const results = {};
+    // Ergebnisse erst nach Freigabe; Fragen (Q&A) sind immer sichtbar, damit man abstimmen kann
+    for (const q of qs) if (released || q.type === 'qa') results[q.id] = aggregate(this.live, q);
+    return { questions: qs.map(publicSlide), released, locked: !!this.live.surveyLocked, results };
+  }
+  surveyMe(pid) {
+    const me = {};
+    for (const q of this.questions()) me[q.id] = myState(this.live, q, pid);
+    return me;
   }
 
   audienceBase() {
     const slide = this.slide();
     const visible = slide && INTERACTIVE.includes(slide.type) && (slide.type === 'qa' || !slide.hideResults || !!this.live.reveal[slide.id]);
+    const d = designOf(this.pres);
     return {
       t: 'state', title: this.pres.title, slideIndex: this.live.slideIndex, slideCount: this.pres.slides.length,
       slide: publicSlide(slide), locked: !!(slide && this.live.locked[slide.id]),
-      results: visible ? aggregate(this.live, slide) : null,
+      results: visible && !this.pres.surveyMode ? aggregate(this.live, slide) : null,
+      accent: d ? d.palette.accent : null,
+      survey: this.pres.surveyMode ? this.surveyBase() : null,
     };
   }
 
@@ -213,7 +250,7 @@ class LiveRoom {
         this.bcTimer = null;
         const base = this.audienceBase();
         const slide = this.slide();
-        for (const [conn, c] of this.conns) if (c.pid) this.send(conn, Object.assign({}, base, { me: myState(this.live, slide, c.pid) }));
+        for (const [conn, c] of this.conns) if (c.pid) this.send(conn, this.personal(base, slide, c.pid));
       }, 120);
     }
   }
@@ -233,6 +270,8 @@ class LiveRoom {
       case 'prev': live.slideIndex = Math.max(0, live.slideIndex - 1); break;
       case 'lock': if (slide) live.locked[slide.id] = !live.locked[slide.id]; break;
       case 'reveal': if (slide) live.reveal[slide.id] = !live.reveal[slide.id]; break;
+      case 'release': live.released = !live.released; live.surveyLocked = live.released; break;
+      case 'surveyLock': live.surveyLocked = !live.surveyLocked; break;
       case 'resetSlide': { const s = find(p.slideId) || slide; if (s) { delete live.responses[s.id]; delete live.locked[s.id]; delete live.reveal[s.id]; } break; }
       case 'deleteEntry': {
         const s = find(p.slideId);
@@ -259,6 +298,12 @@ class LiveRoom {
       }
     }
     this.changed();
+  }
+
+  personal(base, slide, pid) {
+    const o = Object.assign({}, base, { me: myState(this.live, slide, pid) });
+    if (base.survey) o.surveyMe = this.surveyMe(pid);
+    return o;
   }
 
   // ----- Netzwerk -----
@@ -317,7 +362,7 @@ class LiveRoom {
       if (!msg || typeof msg !== 'object') return;
       if (msg.t === 'hello' && typeof msg.pid === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(msg.pid)) {
         c.pid = msg.pid;
-        this.send(conn, Object.assign(this.audienceBase(), { me: myState(this.live, this.slide(), c.pid) }));
+        this.send(conn, this.personal(this.audienceBase(), this.slide(), c.pid));
         this.onChange(this.view());
       } else if (msg.t === 'respond' && c.pid) {
         const error = handleResponse(this.pres, this.live, this.slide(), c.pid, msg);

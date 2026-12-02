@@ -918,5 +918,34 @@ const Canvas = (() => {
     }
   }
 
-  return { render, sanitizeHtml, sanitizeSlideData, sanitizeItem, Editor, chartSvg };
+  /** Schriftname → CSS font-family mit passendem Ersatz */
+  function fontCss(name) { return (typeof name === 'string' && cleanFamily(name)) || 'inherit'; }
+
+  /** Design einer importierten PowerPoint prüfen (Hintergrund, Grafiken, Bereiche, Farben, Schriften) */
+  function sanitizeDesign(d) {
+    if (!d || typeof d !== 'object') return null;
+    const okFont = v => (typeof v === 'string' ? v.replace(/["';{}<>\\]/g, '').slice(0, 60) : '');
+    const rect = (r, def) => (r && typeof r === 'object'
+      ? { x: okNum(r.x, -10, 110, def.x), y: okNum(r.y, -10, 110, def.y), w: okNum(r.w, 2, 120, def.w), h: okNum(r.h, 2, 120, def.h) }
+      : Object.assign({}, def));
+    const base = sanitizeSlideData({ aspect: d.aspect, bg: d.bg, items: d.items }, {});
+    const t = d.title || {}, b = d.body || {}, p = d.palette || {};
+    return {
+      id: (typeof d.id === 'string' ? d.id.replace(/[^A-Za-z0-9]/g, '') : '').slice(0, 20) || newSlideId(),
+      aspect: base.aspect, bg: base.bg, items: base.items.filter(i => i.kind !== 'missing'),
+      title: Object.assign(rect(t, { x: 5, y: 4, w: 90, h: 15 }), {
+        font: okFont(t.font), size: okNum(t.size, 1.5, 8, 4.2), color: okColor(t.color), bold: !!t.bold, italic: !!t.italic,
+        align: ['left', 'center', 'right'].includes(t.align) ? t.align : 'left', anchor: ['t', 'ctr', 'b'].includes(t.anchor) ? t.anchor : 'ctr', caps: !!t.caps,
+      }),
+      body: Object.assign(rect(b, { x: 5, y: 24, w: 90, h: 68 }), { font: okFont(b.font), color: okColor(b.color) }),
+      palette: {
+        bg: okColor(p.bg) || '#ffffff', text: okColor(p.text) || '#1c2030', muted: okColor(p.muted) || '#6b7183',
+        accent: okColor(p.accent) || '#3b5bdb', panel: okColor(p.panel) || '#f1f3f7',
+        colors: (Array.isArray(p.colors) ? p.colors : []).map(okColor).filter(Boolean).slice(0, 8),
+        font: okFont(p.font), headFont: okFont(p.headFont),
+      },
+    };
+  }
+
+  return { render, sanitizeHtml, sanitizeSlideData, sanitizeItem, sanitizeDesign, fontCss, Editor, chartSvg };
 })();

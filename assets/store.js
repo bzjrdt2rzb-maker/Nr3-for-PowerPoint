@@ -60,8 +60,9 @@ const Store = (() => {
     return p;
   }
 
-  async function create(title, slides) {
-    const p = normalize({
+  /** extra: { design, theme, surveyMode } */
+  async function create(title, slides, extra) {
+    const p = normalize(Object.assign({
       id: randomId(12),
       title: (title || '').trim() || 'Neue Präsentation',
       theme: 'light',
@@ -71,7 +72,7 @@ const Store = (() => {
         { type: 'choice', title: 'Wie geht es euch heute?', options: ['Super', 'Gut', 'Geht so', 'Brauche Kaffee'] },
         { type: 'wordcloud', title: 'Was erwartet ihr von diesem Termin?' },
       ],
-    });
+    }, extra || {}));
     return save(p);
   }
 
@@ -85,7 +86,7 @@ const Store = (() => {
   async function duplicate(id) {
     const p = await get(id);
     if (!p) return null;
-    return create(p.title + ' (Kopie)', p.slides.map(s => Object.assign({}, s, { id: newSlideId() }))).then(c => { c.theme = p.theme; return save(c); });
+    return create(p.title + ' (Kopie)', p.slides.map(s => Object.assign({}, s, { id: newSlideId() })), { theme: p.theme, design: p.design, surveyMode: p.surveyMode });
   }
 
   // ---------------- Live-Daten / Ergebnisse ----------------
@@ -128,12 +129,12 @@ const Store = (() => {
       }
     });
   }
-  const preload = p => loadImages(p.slides.flatMap(slideRefs));
+  const preload = p => loadImages(presRefs(p));
   async function getImageBlob(ref) { const r = await tx('images', 'readonly', s => req(s.get(ref))); return r ? recordBlob(r) : null; }
 
   async function gcImages() {
     const used = new Set();
-    for (const p of await list()) for (const s of p.slides || []) for (const r of slideRefs(s)) used.add(r);
+    for (const p of await list()) for (const r of presRefs(p)) used.add(r);
     await tx('images', 'readwrite', async s => {
       const keys = await req(s.getAllKeys());
       for (const k of keys) if (!used.has(k)) s.delete(k);
@@ -146,7 +147,7 @@ const Store = (() => {
   async function exportFile(id) {
     const p = await get(id);
     const images = {};
-    for (const ref of new Set(p.slides.flatMap(slideRefs))) {
+    for (const ref of new Set(presRefs(p))) {
       const b = await getImageBlob(ref);
       if (b) images[ref] = await blobToDataUrl(b);
     }
@@ -168,13 +169,15 @@ const Store = (() => {
     }
     const src = data.presentation;
     const slides = (src.slides || []).map(s => remapRefs(Object.assign({}, s, { id: newSlideId() }), map));
-    const p = await create(src.title, slides);
-    p.theme = src.theme || 'light';
-    return save(p);
+    const design = src.design ? remapRefs(JSON.parse(JSON.stringify(src.design)), map) : null;
+    return create(src.title, slides, { theme: src.theme || 'light', design, surveyMode: !!src.surveyMode });
   }
 
   return { list, get, save, create, remove, duplicate, getLive, saveLive, ensureRoomCode, putImage, loadImages, preload, exportFile, importFile, gcImages, urls, channel };
 })();
+
+/** Alle Bild-Referenzen einer Präsentation (Folien + Design) */
+function presRefs(p) { return (p.slides || []).flatMap(slideRefs).concat(p.design ? slideRefs(p.design) : []); }
 
 /** Alle Bild-Referenzen einer Folie */
 function slideRefs(s) {
@@ -257,6 +260,13 @@ function sanitizeSlide(s) {
 
 function normalize(p) {
   p.slides = (p.slides || []).map(sanitizeSlide);
-  p.theme = ['light', 'dark', 'blue', 'green'].includes(p.theme) ? p.theme : 'light';
+  if (p.design && typeof Canvas !== 'undefined') p.design = Canvas.sanitizeDesign(p.design);
+  if (!p.design || typeof p.design !== 'object') delete p.design;
+  const themes = ['light', 'dark', 'blue', 'green'].concat(p.design ? ['design'] : []);
+  p.theme = themes.includes(p.theme) ? p.theme : 'light';
+  p.surveyMode = !!p.surveyMode;
   return p;
 }
+
+/** Design der Präsentation, falls als Design gewählt */
+const designOf = p => (p && p.theme === 'design' && p.design ? p.design : null);

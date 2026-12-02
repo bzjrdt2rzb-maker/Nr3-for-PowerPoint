@@ -320,3 +320,15 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 .invite-box input { text-align: center; font-size: 14px; }
 .invite-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
 .invite-note { margin: 14px 0 0; }
+
+/* Folien im Design der importierten PowerPoint */
+.stage.designed { font-family: var(--s-font, inherit); }
+.stage.designed .s-title, .stage.designed .d-title { font-family: var(--s-head-font, inherit); }
+.stage .s-design { position: absolute; inset: 0; color: var(--s-text); text-align: left; line-height: 1.25; }
+.stage .s-design .d-title { position: absolute; display: flex; overflow: visible; color: var(--s-text); line-height: 1.1; overflow-wrap: anywhere; }
+.stage .s-design .d-body { position: absolute; min-height: 0; }
+.stage .s-design .d-join { position: absolute; max-width: none; }
+.stage .s-design .d-meta { position: absolute; bottom: auto; }
+.stage .s-design .s-joinslide { display: flex; align-items: center; gap: 4cqw; }
+.stage .s-design .s-joinslide .js-qr { width: auto; height: 90%; aspect-ratio: 1; max-width: 45%; }
+.stage .s-design .s-text { font-size: 2.3cqw; }

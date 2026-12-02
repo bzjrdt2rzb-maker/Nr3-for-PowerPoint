@@ -343,7 +343,7 @@ const PptxImport = (() => {
   function fontStack(f) {
     if (!f) return null;
     const clean = f.replace(/["';{}<>\\]/g, '').trim();
-    return clean ? `"${clean}"` : null;
+    return clean ? `'${clean}'` : null; // einfache Anführungszeichen: steht im style="…"-Attribut
   }
 
   function runStyle(r, ctx, scale) {
@@ -854,6 +854,82 @@ const PptxImport = (() => {
     return undefined;
   }
 
+  // ---------------------------------------------------------------- Design der Vorlage
+  const lum = rgb => { const l = rgb.map(toLin); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const parseCss = c => (c && /^#[0-9a-f]{6}$/i.test(c) ? hexToRgb(c.slice(1)) : null);
+  const mixRgb = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t);
+
+  /**
+   * Design für Abstimmungs-, Text- und Einladungsfolien: Hintergrund und Grafiken von Master/Layout
+   * ("Titel und Inhalt"), Titel- und Inhaltsbereich, Textformat, Farbpalette, Schriften.
+   */
+  async function extractDesign(pkg, masterPart, master, fallbackLayout, W, H, defaultText) {
+    const mrels = await pkg.rels(masterPart);
+    let layoutPart = null;
+    for (const r of mrels.values()) {
+      if (!/\/slideLayout$/.test(r.type)) continue;
+      const d = await pkg.xml(r.target);
+      if (d && at(d.documentElement, 'type') === 'obj') { layoutPart = r.target; break; }
+    }
+    layoutPart = layoutPart || fallbackLayout;
+    const ldoc = layoutPart ? await pkg.xml(layoutPart) : null;
+    const ctx = makeCtx(master.theme, master.clrMap, W);
+    const env = {
+      ctx, pkg, slideW: W, slideH: H, slideNo: 0, items: [], missing: [], meta: { title: '' },
+      layoutTree: ldoc && desc(ldoc, 'spTree'), masterTree: master.doc && desc(master.doc, 'spTree'),
+      layoutPart, masterPart, txStyles: master.txStyles, defaultText, xf: c => c,
+    };
+    let bg = ldoc ? await backgroundOf(ldoc, ctx, pkg, layoutPart) : undefined;
+    if (bg === undefined && master.doc) bg = await backgroundOf(master.doc, ctx, pkg, masterPart);
+    if (master.doc && (!ldoc || at(ldoc.documentElement, 'showMasterSp') !== '0')) await walk(desc(master.doc, 'spTree'), Object.assign({}, env, { level: 'master', part: masterPart }));
+    if (ldoc) await walk(desc(ldoc, 'spTree'), Object.assign({}, env, { level: 'layout', part: layoutPart }));
+
+    const area = (ph, fallback) => {
+      const l = findPh(env.layoutTree, ph), m = findPh(env.masterTree, ph, true);
+      const xf = xfrmOf(kid(l, 'spPr')) || xfrmOf(kid(m, 'spPr'));
+      const r = xf ? { x: r2(xf.x / W * 100), y: r2(xf.y / H * 100), w: r2(xf.w / W * 100), h: r2(xf.h / H * 100) } : fallback;
+      return { r, l, m };
+    };
+    const T = area({ type: 'title' }, { x: 5, y: 4, w: 90, h: 15 });
+    const B = area({ type: 'body', idx: '1' }, { x: 5, y: 24, w: 90, h: 68 });
+    const styleOf = (base, a) => {
+      let L = lvlFrom(base, 0, ctx);
+      for (const sp of [a.m, a.l]) if (sp) L = mergeLvl(L, lvlFrom(path(sp, 'txBody', 'lstStyle'), 0, ctx));
+      const body = Object.assign({}, ...[a.m, a.l].filter(Boolean).map(sp => parseBodyPr(path(sp, 'txBody', 'bodyPr'))));
+      return { L, body };
+    };
+    const ts = styleOf(master.txStyles.title, T), bs = styleOf(master.txStyles.body, B);
+    const tx1 = css({ rgb: hexToRgb(ctx.scheme('tx1')), a: 1 });
+
+    // Farbpalette: Hintergrund, Text, Akzentfarben mit ausreichendem Kontrast
+    const bgCss = bg && bg.color ? bg.color : bg && bg.gradient ? bg.gradient.stops[0][1] : css({ rgb: hexToRgb(ctx.scheme('bg1')), a: 1 });
+    const bgRgb = parseCss(bgCss) || [1, 1, 1];
+    const textCss = (bs.L.rpr && bs.L.rpr.color) || tx1;
+    const textRgb = parseCss(textCss) || (lum(bgRgb) > 0.4 ? [0.1, 0.1, 0.12] : [1, 1, 1]);
+    const accents = [1, 2, 3, 4, 5, 6].map(n => hexToRgb(ctx.scheme('accent' + n)));
+    const usable = accents.filter(a => contrast(a, bgRgb) >= 1.6);
+    const colors = (usable.length >= 2 ? usable : accents).map(a => css({ rgb: a, a: 1 }));
+    const accent = (accents.find(a => contrast(a, bgRgb) >= 2.5) && css({ rgb: accents.find(a => contrast(a, bgRgb) >= 2.5), a: 1 })) || css({ rgb: textRgb, a: 1 });
+    const tr = ts.L.rpr || {};
+    return {
+      id: Math.random().toString(36).slice(2, 10),
+      aspect: r2(W / H),
+      bg: bg && (bg.color || bg.gradient || bg.image) ? bg : { color: bgCss },
+      items: env.items,
+      title: Object.assign({}, T.r, {
+        font: tr.font || master.theme.major, size: ctx.pt(tr.sz || 4400), color: tr.color || tx1, bold: !!tr.b, italic: !!tr.i,
+        align: { ctr: 'center', r: 'right' }[ts.L.algn] || 'left', anchor: ts.body.anchor || 'ctr', caps: tr.cap === 'all',
+      }),
+      body: Object.assign({}, B.r, { font: (bs.L.rpr && bs.L.rpr.font) || master.theme.minor, color: textCss }),
+      palette: {
+        bg: bgCss, text: css({ rgb: textRgb, a: 1 }), muted: css({ rgb: mixRgb(textRgb, bgRgb, 0.42), a: 1 }),
+        panel: css({ rgb: mixRgb(bgRgb, textRgb, 0.07), a: 1 }), accent, colors,
+        font: (bs.L.rpr && bs.L.rpr.font) || master.theme.minor, headFont: tr.font || master.theme.major,
+      },
+    };
+  }
+
   // ---------------------------------------------------------------- Einstieg
   async function importDeck(zip, progress) {
     const pkg = new Pkg(zip);
@@ -867,6 +943,7 @@ const PptxImport = (() => {
     const slideRefs = descAll(desc(pres, 'sldIdLst'), 'sldId').map(s => presRels.get(rid(s))).filter(Boolean);
     const slides = [];
     const masters = new Map();
+    let firstMaster = null;
 
     for (let i = 0; i < slideRefs.length; i++) {
       if (progress) await progress(`Folie ${i + 1} von ${slideRefs.length} wird übernommen …`, (i + 1) / slideRefs.length);
@@ -891,6 +968,7 @@ const PptxImport = (() => {
         masters.set(masterPart, { doc: mdoc, theme, clrMap: clrMapOf(mdoc && desc(mdoc, 'clrMap')), txStyles: { title: kid(tx, 'titleStyle'), body: kid(tx, 'bodyStyle'), other: kid(tx, 'otherStyle') } });
       }
       const master = masters.get(masterPart) || { doc: null, theme: parseTheme(null), clrMap: null, txStyles: {} };
+      if (!firstMaster && masterPart) firstMaster = { part: masterPart, layout: layoutPart };
       const ovr = desc(sdoc, 'overrideClrMapping') || (ldoc && desc(ldoc, 'overrideClrMapping'));
       const ctx = makeCtx(master.theme, ovr ? clrMapOf(ovr) : master.clrMap, W);
 
@@ -943,7 +1021,11 @@ const PptxImport = (() => {
     if (st.other) warnings.push(`${st.other} Objekt(e) (z. B. SmartArt, eingebettete Objekte) konnten nicht übernommen werden.`);
     if (st.unsupportedImages) warnings.push(`${st.unsupportedImages} Bild(er) im Format EMF/WMF/SVG konnten nicht übernommen werden.`);
     if (warnings.length) warnings.push('Nicht übernommene Stellen sind im Editor gestrichelt markiert und erscheinen beim Präsentieren nicht.');
-    return { method: 'pptx', slides, title, warnings };
+    let design = null;
+    try {
+      if (firstMaster) design = await extractDesign(pkg, firstMaster.part, masters.get(firstMaster.part), firstMaster.layout, W, H, defaultText);
+    } catch (e) { console.warn('Design nicht übernommen:', e); }
+    return { method: 'pptx', slides, title, warnings, design };
   }
 
   return { importDeck };

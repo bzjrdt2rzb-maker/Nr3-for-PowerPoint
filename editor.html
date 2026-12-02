@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02b">
+<meta name="nr3-version" content="2026-12-02c">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Editor</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02b">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02c">
 <style>
   html, body { height: 100%; }
   body { display: flex; flex-direction: column; }
@@ -57,6 +57,7 @@
   .menu button:hover { background: var(--surface-2); }
   .menu button small { display: block; color: var(--muted); font-size: 12px; }
   .menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+  .survey-menu { width: min(380px, calc(100vw - 16px)); }
 
   @media (max-width: 1000px) {
     .layout { grid-template-columns: 1fr; grid-template-rows: auto auto auto; overflow-y: auto; }
@@ -78,7 +79,9 @@
     <option value="dark">Design: Dunkel</option>
     <option value="blue">Design: Blau</option>
     <option value="green">Design: Grün</option>
+    <option value="design" id="designOpt" hidden>Design: aus PowerPoint</option>
   </select>
+  <button class="btn" id="surveyBtn" title="Umfrage am Anfang, Ergebnisse am Ende">📋 Umfrage-Modus</button>
   <button class="btn" id="inviteBtn" title="QR-Code und Link zum Mitmachen">📲 Einladen</button>
   <a class="btn primary" id="presentBtn">▶ Präsentieren</a>
 </header>
@@ -118,13 +121,13 @@
 <input type="file" id="importFiles" multiple hidden>
 <input type="file" id="singleFile" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 
-<script src="vendor/qrcode.js?v=2026-12-02b"></script>
-<script src="assets/common.js?v=2026-12-02b"></script>
-<script src="assets/canvas.js?v=2026-12-02b"></script>
-<script src="assets/store.js?v=2026-12-02b"></script>
-<script src="vendor/fflate.min.js?v=2026-12-02b"></script>
-<script src="assets/pptx.js?v=2026-12-02b"></script>
-<script src="assets/import.js?v=2026-12-02b"></script>
+<script src="vendor/qrcode.js?v=2026-12-02c"></script>
+<script src="assets/common.js?v=2026-12-02c"></script>
+<script src="assets/canvas.js?v=2026-12-02c"></script>
+<script src="assets/store.js?v=2026-12-02c"></script>
+<script src="vendor/fflate.min.js?v=2026-12-02c"></script>
+<script src="assets/pptx.js?v=2026-12-02c"></script>
+<script src="assets/import.js?v=2026-12-02c"></script>
 <script>
 'use strict';
 const id = new URLSearchParams(location.search).get('id');
@@ -276,7 +279,7 @@ function renderList() {
   box.append(h('div', { class: 'add-row' }, addBtn, impBtn));
 }
 function renderInto(view, s) {
-  view.render({ slide: s, theme: pres.theme, results: demoResults(s), code: previewCode, hideResults: false });
+  view.render({ slide: s, theme: pres.theme, design: designOf(pres), results: demoResults(s), code: previewCode, hideResults: false });
 }
 function updateThumb(i) { if (thumbViews[i] && pres.slides[i]) renderInto(thumbViews[i], pres.slides[i]); }
 
@@ -343,7 +346,7 @@ function renderPreview() {
     return;
   }
   if (canvasEd) { canvasEd.stopEditing(true); canvasEd = null; preview.stage.classList.remove('cv-editing'); preview.key = null; updateCanvasBar(); }
-  preview.render({ slide: s, theme: pres.theme, results: s ? demoResults(s) : null, code: previewCode, hideResults: false });
+  preview.render({ slide: s, theme: pres.theme, design: designOf(pres), results: s ? demoResults(s) : null, code: previewCode, hideResults: false });
   $('#previewHint').textContent = s && TYPE_INFO[s.type].interactive ? 'Vorschau mit Beispieldaten – im Präsentationsmodus erscheinen die echten Antworten live.' : '';
 }
 
@@ -455,7 +458,9 @@ function renderProps() {
   if (s.type === 'join') box.append(h('p', { class: 'hint' }, 'Zeigt groß den QR-Code, die Adresse und den Raumcode deiner Präsentation. Tipp: als erste Folie verwenden.'));
   if (s.type === 'qa') box.append(h('p', { class: 'hint' }, 'Teilnehmende stellen anonym Fragen und können Fragen anderer hochvoten. Du kannst Fragen als beantwortet markieren oder entfernen.'));
 
-  if (interactive && s.type !== 'qa') {
+  if (interactive && pres.surveyMode) {
+    box.append(h('p', { class: 'hint', style: { marginTop: '14px' } }, '📋 Umfrage-Modus ist an: Diese Frage steht im Fragebogen, den alle gleich zu Beginn auf dem Handy ausfüllen. Hier auf der Folie erscheinen die Ergebnisse, sobald du in der Präsentation „🏁 Ergebnisse zeigen“ wählst.'));
+  } else if (interactive && s.type !== 'qa') {
     box.append(h('div', { style: { marginTop: '14px' } }, checkbox(s, 'hideResults', 'Ergebnisse erst auf Knopfdruck zeigen')));
     box.append(h('div', { class: 'hint' }, 'Im Präsentationsmodus mit Taste R aufdecken – gut für Quiz-Fragen.'));
   }
@@ -500,6 +505,14 @@ async function insertFiles(fileList) {
   if (r.warnings.length) showNotice(r.warnings.join(' '));
   const at = pres.slides.length ? current + 1 : 0;
   pres.slides.splice(at, 0, ...r.slides);
+  if (r.design && !pres.design) {
+    // Design der PowerPoint für Abstimmungs-, Text- und Einladungsfolien übernehmen
+    pres.design = Canvas.sanitizeDesign(r.design);
+    pres.theme = 'design';
+    await Store.preload(pres);
+    syncThemeSelect();
+    showNotice('Die Abstimmungsfolien verwenden jetzt das Design der PowerPoint (Farben, Schriften, Hintergrund). Ändern über die Design-Auswahl oben.', false);
+  }
   current = at;
   changed(true);
   select(current);
@@ -526,6 +539,54 @@ $('#importFiles').setAttribute('accept', IMPORT_ACCEPT);
 // ---------------- Kopfzeile ----------------
 $('#title').addEventListener('input', e => { pres.title = e.target.value; document.title = 'Nr3 – ' + pres.title; changed(); });
 $('#theme').addEventListener('change', e => { pres.theme = e.target.value; changed(true); });
+function syncThemeSelect() {
+  $('#designOpt').hidden = !pres.design;
+  $('#theme').value = pres.theme;
+}
+
+// ---------------- Umfrage-Modus ----------------
+function updateSurveyBtn() {
+  $('#surveyBtn').textContent = pres.surveyMode ? '📋 Umfrage-Modus: an' : '📋 Umfrage-Modus';
+  $('#surveyBtn').classList.toggle('primary', !!pres.surveyMode);
+}
+$('#surveyBtn').addEventListener('click', e => {
+  e.stopPropagation();
+  closeMenu();
+  const polls = pres.slides.filter(x => TYPE_INFO[x.type].interactive).length;
+  const cb = h('input', { type: 'checkbox' });
+  cb.checked = !!pres.surveyMode;
+  cb.addEventListener('change', () => { pres.surveyMode = cb.checked; updateSurveyBtn(); changed(true); renderProps(); });
+  const menu = h('div', { class: 'menu survey-menu', role: 'dialog', onclick: ev => ev.stopPropagation() },
+    h('label', { class: 'check', style: { fontSize: '15px', margin: '4px 6px 8px' } }, cb, h('b', {}, 'Umfrage am Anfang, Ergebnisse am Ende')),
+    h('p', { class: 'hint', style: { margin: '0 8px 10px' } },
+      'Wer beitritt, bekommt sofort alle ' + plural(polls, 'Frage', 'Fragen') + ' als Fragebogen aufs Handy – unabhängig davon, welche Folie gerade läuft. ' +
+      'Die Abstimmungsfolien zeigen zunächst nur, wie viele geantwortet haben. Am Ende in der Präsentation „🏁 Ergebnisse zeigen“ – dann ist die Umfrage geschlossen und alle sehen die Auswertung.'),
+    h('hr'),
+    h('button', { onclick: () => { moveFirst('join'); closeMenu(); } }, h('span', {}, '📲'), h('span', {}, 'Einladungsfolie an den Anfang', h('small', {}, 'damit alle gleich beitreten können'))),
+    h('button', { onclick: () => { movePollsToEnd(); closeMenu(); } }, h('span', {}, '🏁'), h('span', {}, 'Abstimmungsfolien ans Ende verschieben', h('small', {}, 'dort werden die Ergebnisse gezeigt'))),
+    h('button', { onclick: async () => { if (!confirm('Alle bisherigen Antworten dieser Präsentation löschen?')) return; const l = await Store.getLive(id); l.responses = {}; l.locked = {}; l.reveal = {}; l.released = false; l.surveyLocked = false; await Store.saveLive(l); toast('Antworten gelöscht'); closeMenu(); } }, h('span', {}, '🗑'), h('span', {}, 'Alle Antworten löschen', h('small', {}, 'z. B. nach einem Probedurchlauf'))));
+  document.body.append(menu);
+  const r = $('#surveyBtn').getBoundingClientRect();
+  menu.style.top = (r.bottom + 6) + 'px';
+  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+  setTimeout(() => document.addEventListener('click', closeMenu, { once: true }), 0);
+});
+function moveFirst(type) {
+  const i = pres.slides.findIndex(x => x.type === type);
+  const sl = i >= 0 ? pres.slides.splice(i, 1)[0] : Object.assign(DEFAULTS[type](), { id: newSlideId() });
+  pres.slides.unshift(sl);
+  current = 0;
+  changed(true); select(0);
+  toast('Einladungsfolie steht jetzt am Anfang');
+}
+function movePollsToEnd() {
+  const polls = pres.slides.filter(x => TYPE_INFO[x.type].interactive);
+  if (!polls.length) { toast('Noch keine Abstimmungsfolien – über „+ Folie hinzufügen“ anlegen'); return; }
+  pres.slides = pres.slides.filter(x => !TYPE_INFO[x.type].interactive).concat(polls);
+  current = pres.slides.length - polls.length;
+  changed(true); select(current);
+  toast(plural(polls.length, 'Abstimmungsfolie', 'Abstimmungsfolien') + ' ans Ende verschoben');
+}
 $('#inviteBtn').addEventListener('click', () => inviteDialog({ code: previewCode, title: pres.title }));
 $('#presentBtn').addEventListener('click', async e => {
   e.preventDefault();
@@ -564,7 +625,8 @@ document.addEventListener('keydown', e => {
     await Store.preload(pres);
     previewCode = await Store.ensureRoomCode(id);
     $('#title').value = pres.title;
-    $('#theme').value = pres.theme;
+    syncThemeSelect();
+    updateSurveyBtn();
     document.title = 'Nr3 – ' + pres.title;
     $('#presentBtn').href = 'present.html?id=' + encodeURIComponent(id);
     renderList();

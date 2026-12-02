@@ -236,6 +236,7 @@ async function importFiles(fileList, overlay) {
       out.messages.push(importSummary(r));
       out.warnings.push(...r.warnings);
       if (!out.title) out.title = r.title || f.name.replace(/\.[^.]+$/, '');
+      if (r.design && !out.design) out.design = r.design;
     } catch (e) {
       if (e && e.name === 'AbortError') throw e;
       console.error(e);

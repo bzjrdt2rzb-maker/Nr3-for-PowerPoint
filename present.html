@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02b">
+<meta name="nr3-version" content="2026-12-02c">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Präsentation</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02b">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02c">
 <style>
   html, body { height: 100%; overflow: hidden; background: #000; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -60,6 +60,9 @@
   <button id="lock" title="Abstimmung schließen/öffnen (L)">🔒 Schließen</button>
   <button id="reveal" title="Ergebnisse aufdecken (R)">👁 Ergebnisse</button>
   <button id="reset" title="Antworten dieser Folie löschen">↺ Zurücksetzen</button>
+  <span class="aud" id="surveyCount" title="Ausgefüllte Fragebögen" hidden></span>
+  <button id="surveyLock" title="Umfrage schließen/öffnen (L)" hidden>🔒 Umfrage schließen</button>
+  <button id="release" title="Ergebnisse aller Fragen zeigen (R)" hidden>🏁 Ergebnisse zeigen</button>
   <span class="sep"></span>
   <button id="inviteBtn" title="Link kopieren, teilen, QR-Code speichern">📲 Einladen</button>
   <button id="qrBtn" title="Großer QR-Code (Q)">QR</button>
@@ -87,8 +90,8 @@
       <tr><td><kbd>Pos1</kbd> / <kbd>Ende</kbd></td><td>Erste / letzte Folie</td></tr>
       <tr><td><kbd>F</kbd></td><td>Vollbild</td></tr>
       <tr><td><kbd>Q</kbd></td><td>Großer QR-Code (📲 Einladen: Link kopieren/teilen)</td></tr>
-      <tr><td><kbd>R</kbd></td><td>Ergebnisse aufdecken / verbergen</td></tr>
-      <tr><td><kbd>L</kbd></td><td>Abstimmung schließen / öffnen</td></tr>
+      <tr><td><kbd>R</kbd></td><td>Ergebnisse aufdecken / verbergen (Umfrage-Modus: alle Ergebnisse)</td></tr>
+      <tr><td><kbd>L</kbd></td><td>Abstimmung schließen / öffnen (Umfrage-Modus: ganze Umfrage)</td></tr>
       <tr><td><kbd>B</kbd> oder <kbd>.</kbd></td><td>Schwarzer Bildschirm</td></tr>
       <tr><td><kbd>N</kbd></td><td>Notizen ein/aus</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>Overlay schließen / Beenden</td></tr>
@@ -97,12 +100,12 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02b"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02b"></script>
-<script src="assets/common.js?v=2026-12-02b"></script>
-<script src="assets/canvas.js?v=2026-12-02b"></script>
-<script src="assets/store.js?v=2026-12-02b"></script>
-<script src="assets/live.js?v=2026-12-02b"></script>
+<script src="vendor/qrcode.js?v=2026-12-02c"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02c"></script>
+<script src="assets/common.js?v=2026-12-02c"></script>
+<script src="assets/canvas.js?v=2026-12-02c"></script>
+<script src="assets/store.js?v=2026-12-02c"></script>
+<script src="assets/live.js?v=2026-12-02c"></script>
 <script>
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -124,16 +127,26 @@ function render(next) {
   v = next;
   const s = v.slide;
   const interactive = s && TYPE_INFO[s.type].interactive;
+  const sv = v.survey;
   view.render({
-    slide: s, theme: pres.theme, results: v.results, code: v.code,
-    locked: v.locked, audience: v.audience,
-    hideResults: s && s.hideResults && !v.revealed,
+    slide: s, theme: pres.theme, design: designOf(pres), results: v.results, code: v.code,
+    locked: sv ? sv.locked : v.locked, audience: v.audience,
+    hideResults: sv ? !(sv.released || v.revealed) : (s && s.hideResults && !v.revealed),
+    hiddenText: sv ? 'Ergebnisse folgen am Ende der Präsentation' : '',
   });
+  $('surveyCount').hidden = $('surveyLock').hidden = $('release').hidden = !sv;
+  if (sv) {
+    $('surveyCount').textContent = `📋 ${sv.participants} ausgefüllt`;
+    $('surveyLock').textContent = sv.locked ? '🔓 Umfrage öffnen' : '🔒 Umfrage schließen';
+    $('surveyLock').classList.toggle('on', sv.locked);
+    $('release').textContent = sv.released ? '🙈 Ergebnisse verbergen' : '🏁 Ergebnisse zeigen';
+    $('release').classList.toggle('on', sv.released);
+  }
   $('pos').textContent = v.slideCount ? `${v.slideIndex + 1} / ${v.slideCount}` : '0 / 0';
   $('aud').textContent = '👥 ' + v.audience;
-  $('lock').style.display = interactive ? '' : 'none';
+  $('lock').style.display = interactive && !sv ? '' : 'none';
   $('reset').style.display = interactive ? '' : 'none';
-  $('reveal').style.display = interactive && s.hideResults ? '' : 'none';
+  $('reveal').style.display = interactive && !sv && s.hideResults ? '' : 'none';
   $('lock').textContent = v.locked ? '🔓 Öffnen' : '🔒 Schließen';
   $('lock').classList.toggle('on', v.locked);
   $('reveal').classList.toggle('on', v.revealed);
@@ -152,6 +165,8 @@ $('prev').onclick = () => go('prev');
 $('next').onclick = () => go('next');
 $('lock').onclick = () => control('lock');
 $('reveal').onclick = () => control('reveal');
+$('release').onclick = () => control('release');
+$('surveyLock').onclick = () => control('surveyLock');
 $('reset').onclick = () => { if (confirm('Alle Antworten dieser Folie löschen?')) control('resetSlide', { slideId: slide() && slide().id }); };
 $('csvBtn').onclick = () => downloadBlob(exportCsv(pres, room.live), (pres.title || 'ergebnisse') + ' – Ergebnisse.csv');
 const toggle = (el, force) => el.classList.toggle('show', force);
@@ -185,8 +200,8 @@ document.addEventListener('keydown', e => {
   else if (k === 'End') control('goto', { index: pres.slides.length - 1 });
   else if (k === 'f' || k === 'F' || k === 'F5') { e.preventDefault(); fullscreen(); }
   else if (k === 'q' || k === 'Q') toggle($('qrBig'));
-  else if (k === 'r' || k === 'R') { if (slide() && slide().hideResults) control('reveal'); }
-  else if (k === 'l' || k === 'L') { if (slide() && TYPE_INFO[slide().type].interactive) control('lock'); }
+  else if (k === 'r' || k === 'R') { if (pres.surveyMode) control('release'); else if (slide() && slide().hideResults) control('reveal'); }
+  else if (k === 'l' || k === 'L') { if (pres.surveyMode) control('surveyLock'); else if (slide() && TYPE_INFO[slide().type].interactive) control('lock'); }
   else if (k === 'b' || k === 'B' || k === '.') toggle($('black'));
   else if (k === 'n' || k === 'N') toggle($('notes'));
   else if (k === '?') toggle($('help'));
