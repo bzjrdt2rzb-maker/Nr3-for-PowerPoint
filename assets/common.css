@@ -132,6 +132,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 .stage .s-join .qr svg { width: 100%; height: 100%; display: block; }
 .stage .s-join .url { color: var(--s-text); font-weight: 600; overflow-wrap: anywhere; }
 .stage.interactive .s-title { padding-right: 36cqw; min-height: 9cqw; }
+.stage .boxed-part { margin: 0; flex: none; box-sizing: border-box; }
+.stage.boxed .s-title { padding-right: 0; min-height: 0; }
 
 .stage .s-meta {
   position: absolute; left: 5.5cqw; bottom: 1.8cqw; font-size: 1.3cqw; color: var(--s-muted);
@@ -369,7 +371,7 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 .r-board .b-pts { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
 
 /* Folien im PowerPoint-Design: Kasten "Mitmachen" passend zum Hintergrund */
-.stage.designed .s-join { background: var(--s-panel); color: var(--s-muted); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.stage.designed .s-join { background: var(--s-panel); background: color-mix(in srgb, var(--s-bg) 86%, var(--s-text) 14%); color: var(--s-muted); box-shadow: 0 .3cqw 1.2cqw rgba(0,0,0,.18); }
 .stage.designed .s-join .url, .stage.designed .s-join b { color: var(--s-text); }
 .stage.designed .s-design .d-meta .s-badge { background: var(--s-panel); color: var(--s-text); }
 .stage.designed .r-bars .total, .stage.designed .r-empty, .stage.designed .r-hidden { color: var(--s-muted); }

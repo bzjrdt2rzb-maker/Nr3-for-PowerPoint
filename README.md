@@ -46,6 +46,22 @@ läge, werden weggelassen. Schrift- und Diagrammfarben werden nach der tatsächl
 gewählt, damit auch auf dunklen Bild-Hintergründen alles kontrastreich bleibt. Bereits gespeicherte Präsentationen
 werden beim nächsten Öffnen automatisch neu berechnet. Auch die Handys des Publikums übernehmen die Akzentfarbe.
 
+### Titel, Ergebnis und QR-Kasten verschieben
+
+Auf Abstimmungs-, Quiz-, Text- und Ranglisten-Folien lassen sich **Titel**, **Inhalt/Ergebnis** und der
+**QR-Kasten** im Editor direkt auf der Vorschau verschieben (mit Finger oder Maus ziehen) und an den Ecken in
+der Größe ändern – der QR-Kasten wird dabei als Ganzes größer/kleiner. Mit den Pfeiltasten lässt sich ein
+ausgewählter Bereich fein verschieben (Umschalt = größere Schritte). **↺ Anordnung zurücksetzen** stellt das
+Standard-Layout wieder her. Wird der QR-Kasten z. B. nach unten gezogen, erscheint ein Logo der Vorlage, das
+vorher unter ihm lag, wieder.
+
+## Als App auf dem Home-Bildschirm
+
+Im Studio auf **📱 Als App** tippen: Android, Chrome und Edge installieren Nr3 direkt, auf iPhone/iPad zeigt Nr3
+die Schritte (Teilen ⬆︎ → „Zum Home-Bildschirm“). Nr3 startet dann mit eigenem Symbol und ohne Browserleiste
+direkt im Studio. Hinweis für iPhone/iPad: Die App hat dort einen eigenen Speicher – vorhandene Präsentationen
+mit „Datei sichern“ mitnehmen oder die PowerPoint in der App neu öffnen.
+
 ## Folientypen
 
 | Typ | Wofür |
@@ -88,6 +104,7 @@ Alles geht auch ohne Tastatur:
   **⬛** schwarzer Bildschirm, Notizen, QR-Code, Einladen, Ergebnisse, Abstimmung schließen.
 - **Editor:** Folien mit **↑ / ↓** verschieben; auf PowerPoint-Folien Element antippen und **✏️ Text** zum
   Schreiben (**✓ Fertig** zum Beenden); Rückgängig, Duplizieren und Löschen über die Werkzeugleiste.
+  Auf Abstimmungsfolien Titel, Ergebnis und QR-Kasten mit dem Finger ziehen bzw. an den Ecken vergrößern.
 - Moderationsknöpfe (Beitrag entfernen, Frage beantwortet) sind auf Touch-Geräten immer sichtbar.
 
 ## Tastenkürzel im Präsentationsmodus

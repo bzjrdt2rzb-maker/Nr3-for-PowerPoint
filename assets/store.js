@@ -257,6 +257,22 @@ function sanitizeSlide(s) {
   if (type === 'wordcloud') slide.maxWords = clampInt(s.maxWords, 1, 5, 3);
   if (type === 'open') slide.maxEntries = clampInt(s.maxEntries, 1, 10, 3);
   if (INTERACTIVE.includes(type)) slide.hideResults = !!s.hideResults;
+  if (s.box && typeof s.box === 'object' && !['canvas', 'image'].includes(type)) {
+    // vom Nutzer verschobene Bereiche (Prozent der Folie)
+    const num = (v, lo, hi) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 100) / 100)) : null);
+    const rect = r => {
+      if (!r || typeof r !== 'object') return null;
+      const x = num(r.x, -20, 100), y = num(r.y, -20, 100), w = num(r.w, 3, 120), h = num(r.h, 3, 120);
+      return [x, y, w, h].includes(null) ? null : { x, y, w, h };
+    };
+    const box = {};
+    const t = rect(s.box.title), b = rect(s.box.body);
+    if (t) box.title = t;
+    if (b) box.body = b;
+    const j = s.box.join;
+    if (j && typeof j === 'object' && num(j.x, -20, 100) !== null && num(j.y, -20, 100) !== null) box.join = { x: num(j.x, -20, 100), y: num(j.y, -20, 100), f: num(j.f, 0.4, 3) || 1 };
+    if (Object.keys(box).length) slide.box = box;
+  }
   if (type === 'canvas') {
     if (typeof Canvas !== 'undefined') Canvas.sanitizeSlideData(s, slide);
     else { slide.aspect = s.aspect; slide.bg = s.bg; slide.items = Array.isArray(s.items) ? s.items : []; }

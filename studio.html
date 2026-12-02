@@ -2,11 +2,16 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02h">
+<meta name="nr3-version" content="2026-12-02i">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Studio</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02h">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nr3">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02i">
 <style>
   header.top { display: flex; align-items: center; gap: 16px; padding: 18px 28px; border-bottom: 1px solid var(--border); background: var(--surface); }
   header.top .logo { font-weight: 800; font-size: 20px; letter-spacing: -.02em; }
@@ -30,13 +35,17 @@
   .help h2 { font-size: 17px; margin-bottom: 10px; }
   .help ol { margin: 0; padding-left: 20px; }
   .help li { margin: 6px 0; }
-  @media (max-width: 600px) { main { padding: 16px; } header.top { padding: 14px 16px; } }
+  @media (max-width: 600px) { main { padding: 16px; } header.top { padding: 14px 16px; flex-wrap: wrap; gap: 8px; } header.top .spacer { flex-basis: 100%; height: 0; } }
+  .app-steps { text-align: left; margin: 14px 0 6px; padding-left: 22px; line-height: 1.5; }
+  .app-steps li { margin-bottom: 6px; }
+  .app-icon { width: 72px; height: 72px; border-radius: 16px; display: block; margin: 8px auto 4px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
 </style>
 </head>
 <body>
 <header class="top">
   <div class="logo">Nr3 <span>for PowerPoint</span></div>
   <div class="spacer"></div>
+  <button class="btn" id="appBtn" title="Nr3 mit eigenem Symbol auf den Home-Bildschirm legen">📱 Als App</button>
   <button class="btn" id="pptBtn" title="PowerPoint (.pptx), PDF oder Bilder öffnen – oder einfach ins Fenster ziehen">⇪ PowerPoint öffnen</button>
   <button class="btn primary" id="newBtn">+ Neue Präsentation</button>
 </header>
@@ -64,14 +73,14 @@
     <p class="hint">Alles läuft in deinem Browser. Teilnehmende verbinden sich direkt mit dem Präsentations-Fenster; ein öffentlicher Vermittlungsdienst (PeerJS) hilft nur beim Verbindungsaufbau.</p>
   </div>
 </main>
-<script src="vendor/qrcode.js?v=2026-12-02h"></script>
-<script src="assets/common.js?v=2026-12-02h"></script>
-<script src="assets/canvas.js?v=2026-12-02h"></script>
-<script src="assets/store.js?v=2026-12-02h"></script>
-<script src="vendor/fflate.min.js?v=2026-12-02h"></script>
-<script src="assets/pptx.js?v=2026-12-02h"></script>
-<script src="assets/import.js?v=2026-12-02h"></script>
-<script src="assets/live.js?v=2026-12-02h"></script>
+<script src="vendor/qrcode.js?v=2026-12-02i"></script>
+<script src="assets/common.js?v=2026-12-02i"></script>
+<script src="assets/canvas.js?v=2026-12-02i"></script>
+<script src="assets/store.js?v=2026-12-02i"></script>
+<script src="vendor/fflate.min.js?v=2026-12-02i"></script>
+<script src="assets/pptx.js?v=2026-12-02i"></script>
+<script src="assets/import.js?v=2026-12-02i"></script>
+<script src="assets/live.js?v=2026-12-02i"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -130,6 +139,46 @@ async function remove(p) {
   load();
 }
 async function csv(p) { downloadBlob(exportCsv(await Store.get(p.id), await Store.getLive(p.id)), p.title + ' – Ergebnisse.csv'); }
+// ---------------- Als App auf den Home-Bildschirm ----------------
+let installEvt = null;
+const runningAsApp = IOS_HOME_APP || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+if (runningAsApp) $('appBtn').hidden = true;
+if (IOS_HOME_APP) document.querySelectorAll('.join-info .hint b').forEach(b => { if (b.textContent === 'nur in diesem Browser') b.textContent = 'nur in dieser App'; });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+window.addEventListener('appinstalled', () => { installEvt = null; $('appBtn').hidden = true; toast('Nr3 ist jetzt als App installiert ✓'); });
+$('appBtn').onclick = async () => {
+  if (installEvt) {
+    const e = installEvt;
+    installEvt = null;
+    try { await e.prompt(); await e.userChoice; return; } catch { /* dann Anleitung zeigen */ }
+  }
+  appDialog();
+};
+function appDialog() {
+  document.querySelectorAll('.invite-dialog').forEach(d => d.remove());
+  const ua = navigator.userAgent;
+  const ios = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
+  const steps = ios
+    ? ['Auf das Teilen-Symbol <b>⬆︎</b> tippen (iPhone: unten, iPad: oben rechts).', '<b>„Zum Home-Bildschirm“</b> wählen – evtl. erst nach unten scrollen.', '<b>„Hinzufügen“</b> tippen. Fertig – Nr3 hat jetzt ein eigenes Symbol und öffnet ohne Browserleiste.']
+    : android
+      ? ['Oben rechts auf <b>⋮</b> tippen.', '<b>„Zum Startbildschirm hinzufügen“</b> bzw. <b>„App installieren“</b> wählen.', 'Bestätigen – Nr3 erscheint mit eigenem Symbol.']
+      : ['<b>Chrome / Edge:</b> rechts in der Adressleiste auf das Installieren-Symbol klicken – oder Menü <b>⋮</b> → „Streamen, speichern und teilen“ → <b>„Seite als App installieren“</b> (Edge: „Apps“ → „Diese Website als App installieren“).', '<b>Safari auf dem Mac:</b> Menü „Ablage“ → <b>„Zum Dock hinzufügen“</b>.'];
+  const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  const close = () => { el.remove(); document.removeEventListener('keydown', onKey, true); };
+  const el = h('div', { class: 'invite-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Als App installieren' },
+    h('div', { class: 'card invite-box' },
+      h('button', { class: 'btn ghost small invite-x', onclick: close, 'aria-label': 'Schließen' }, '✕'),
+      h('h2', {}, '📱 Nr3 als App'),
+      h('img', { class: 'app-icon', src: 'assets/icons/apple-touch-icon.png', alt: '' }),
+      h('ol', { class: 'app-steps' }, steps.map(t => h('li', { html: t }))),
+      ios ? h('p', { class: 'hint', style: { textAlign: 'left' } }, '💡 Auf iPhone und iPad hat die App einen eigenen Speicher. Präsentationen, die du schon hier hast, vorher mit „Datei sichern“ speichern und in der App über „📂 Gesicherte Datei öffnen“ laden – oder die PowerPoint dort einfach neu öffnen.') : null,
+      h('button', { class: 'btn primary', style: { marginTop: '8px' }, onclick: close }, 'OK')));
+  el.addEventListener('click', e => { if (e.target === el) close(); });
+  document.addEventListener('keydown', onKey, true);
+  document.body.append(el);
+}
+
 async function backup(p) {
   const o = busyOverlay('Datei wird erstellt …'); o.progress(null);
   try { downloadBlob(await Store.exportFile(p.id), p.title.replace(/[\\/:*?"<>|]/g, '') + '.nr3'); } finally { o.close(); }

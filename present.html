@@ -2,11 +2,16 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02h">
+<meta name="nr3-version" content="2026-12-02i">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Präsentation</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02h">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nr3">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02i">
 <style>
   html, body { height: 100%; overflow: hidden; background: #000; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -151,12 +156,12 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02h"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02h"></script>
-<script src="assets/common.js?v=2026-12-02h"></script>
-<script src="assets/canvas.js?v=2026-12-02h"></script>
-<script src="assets/store.js?v=2026-12-02h"></script>
-<script src="assets/live.js?v=2026-12-02h"></script>
+<script src="vendor/qrcode.js?v=2026-12-02i"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02i"></script>
+<script src="assets/common.js?v=2026-12-02i"></script>
+<script src="assets/canvas.js?v=2026-12-02i"></script>
+<script src="assets/store.js?v=2026-12-02i"></script>
+<script src="assets/live.js?v=2026-12-02i"></script>
 <script>
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -236,6 +241,8 @@ $('reset').onclick = () => { if (confirm('Alle Antworten dieser Folie löschen?'
 $('csvBtn').onclick = () => {
   if (!room) return;
   const url = 'report.html?id=' + encodeURIComponent(id);
+  // Als Home-Bildschirm-App im selben Fenster öffnen (ein neues Fenster hätte die Präsentation nicht)
+  if (IOS_HOME_APP) { Store.saveLive(room.live).finally(() => { location.href = url + '&from=present'; }); return; }
   const w = window.open('', '_blank');   // sofort öffnen, sonst blockiert Safari das Fenster
   Store.saveLive(room.live).finally(() => { if (w) w.location.href = url; else location.href = url; });
 };
@@ -270,7 +277,7 @@ function openModDialog() {
     h('div', { class: 'card mod-box' },
       h('h2', {}, '🎤 Moderator-Ansicht'),
       h('p', { class: 'hint' }, 'Notizen, nächste Folie, Timer und Live-Ergebnisse – nur für dich.'),
-      h('button', { class: 'opt-big', onclick: () => { window.open('moderator.html?id=' + encodeURIComponent(id), 'nr3-moderator', 'width=1200,height=800'); close(); } },
+      IOS_HOME_APP ? null : h('button', { class: 'opt-big', onclick: () => { window.open('moderator.html?id=' + encodeURIComponent(id), 'nr3-moderator', 'width=1200,height=800'); close(); } },
         h('b', {}, '🖥 In einem zweiten Fenster'), h('small', {}, 'z. B. auf dem Laptop, während die Präsentation auf dem Beamer läuft')),
       h('div', { class: 'opt-big', style: { cursor: 'default', alignItems: 'center', textAlign: 'center' } },
         h('b', {}, '📱 Auf dem Handy als Fernbedienung'),

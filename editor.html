@@ -2,11 +2,16 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02h">
+<meta name="nr3-version" content="2026-12-02i">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Editor</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02h">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nr3">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02i">
 <style>
   html, body { height: 100%; }
   body { display: flex; flex-direction: column; }
@@ -58,6 +63,16 @@
   .menu button small { display: block; color: var(--muted); font-size: 12px; }
   .menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
   .survey-menu { width: min(380px, calc(100vw - 16px)); }
+  /* verschiebbare Bereiche auf Abstimmungs-/Textfolien */
+  .lay-ov { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+  .lay-fr { position: absolute; pointer-events: auto; cursor: move; touch-action: none; border-radius: 4px; outline: 1px dashed rgba(120,130,150,.55); outline-offset: 2px; -webkit-user-select: none; user-select: none; }
+  .lay-fr:hover { outline: 1.5px dashed #3b5bdb; }
+  .lay-fr.sel { outline: 2px solid #3b5bdb; z-index: 2; }
+  .lay-fr .cv-h { display: none; }
+  .lay-fr.sel .cv-h { display: block; }
+  .lay-tag { position: absolute; left: 4px; top: 4px; font: 600 11px/1.2 system-ui, sans-serif; background: #3b5bdb; color: #fff; padding: 2px 6px; border-radius: 4px; white-space: nowrap; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  .lay-fr:hover .lay-tag, .lay-fr.sel .lay-tag { opacity: .95; }
+  #previewHint .btn { margin-left: 6px; }
 
   @media (max-width: 1000px) {
     .layout { grid-template-columns: 1fr; grid-template-rows: auto auto auto; overflow-y: auto; }
@@ -122,13 +137,13 @@
 <input type="file" id="importFiles" multiple hidden>
 <input type="file" id="singleFile" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 
-<script src="vendor/qrcode.js?v=2026-12-02h"></script>
-<script src="assets/common.js?v=2026-12-02h"></script>
-<script src="assets/canvas.js?v=2026-12-02h"></script>
-<script src="assets/store.js?v=2026-12-02h"></script>
-<script src="vendor/fflate.min.js?v=2026-12-02h"></script>
-<script src="assets/pptx.js?v=2026-12-02h"></script>
-<script src="assets/import.js?v=2026-12-02h"></script>
+<script src="vendor/qrcode.js?v=2026-12-02i"></script>
+<script src="assets/common.js?v=2026-12-02i"></script>
+<script src="assets/canvas.js?v=2026-12-02i"></script>
+<script src="assets/store.js?v=2026-12-02i"></script>
+<script src="vendor/fflate.min.js?v=2026-12-02i"></script>
+<script src="assets/pptx.js?v=2026-12-02i"></script>
+<script src="assets/import.js?v=2026-12-02i"></script>
 <script>
 'use strict';
 const id = new URLSearchParams(location.search).get('id');
@@ -290,6 +305,7 @@ function updateThumb(i) { if (thumbViews[i] && pres.slides[i]) renderInto(thumbV
 
 function select(i) {
   current = Math.max(0, Math.min(i, pres.slides.length - 1));
+  laySel = null;
   document.querySelectorAll('.thumb').forEach((t, j) => t.classList.toggle('active', j === current));
   const t = document.querySelectorAll('.thumb')[current];
   if (t) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -355,8 +371,139 @@ function renderPreview() {
   }
   if (canvasEd) { canvasEd.stopEditing(true); canvasEd = null; preview.stage.classList.remove('cv-editing'); preview.key = null; updateCanvasBar(); }
   preview.render({ slide: s, theme: pres.theme, design: designOf(pres), results: s ? demoResults(s) : null, board: DEMO_BOARD, code: previewCode, hideResults: false });
-  $('#previewHint').textContent = s && TYPE_INFO[s.type].interactive ? 'Vorschau mit Beispieldaten – im Präsentationsmodus erscheinen die echten Antworten live.' : '';
+  const hint = $('#previewHint');
+  hint.innerHTML = '';
+  const movable = setupLayoutEdit(s);
+  if (movable) hint.append('Titel, Inhalt und QR-Code lassen sich verschieben – ziehen, an den Ecken Größe ändern.');
+  if (s && TYPE_INFO[s.type].interactive) hint.append(' Vorschau mit Beispieldaten – im Präsentationsmodus erscheinen die echten Antworten live.');
+  // Knopf immer einplanen (nur unsichtbar), damit die Folie beim ersten Verschieben nicht springt
+  if (movable) hint.append(' ', h('button', { class: 'btn small', style: { visibility: s.box ? '' : 'hidden' }, onclick: () => { delete s.box; laySel = null; changed(); toast('Anordnung zurückgesetzt'); } }, '↺ Anordnung zurücksetzen'));
 }
+
+// ---------------- Bereiche verschieben (Titel, Inhalt, QR-Kasten) ----------------
+const PART_LABEL = { title: 'Titel', body: 'Inhalt', join: 'QR-Code' };
+let laySel = null;
+let layResize = null;
+function layMeasure(k) {
+  const root = preview.layoutRoot, el = preview.parts[k];
+  const rr = root.getBoundingClientRect(), r = el.getBoundingClientRect();
+  let w = r.width;
+  // Platzhalter rechts im Titel (für den QR-Kasten) nicht mitzählen
+  if (k === 'title' && !el.classList.contains('boxed-part')) w -= parseFloat(getComputedStyle(el).paddingRight) || 0;
+  const pc = v => Math.round(v * 100) / 100;
+  return { x: pc((r.left - rr.left) / rr.width * 100), y: pc((r.top - rr.top) / rr.height * 100), w: pc(w / rr.width * 100), h: pc(r.height / rr.height * 100) };
+}
+function layKeys() { const P = preview.parts || {}; return ['body', 'title', 'join'].filter(k => P[k]); }
+function setupLayoutEdit(s) {
+  const root = preview.layoutRoot;
+  if (layResize) { layResize.disconnect(); layResize = null; }
+  if (!root || !s) return false;
+  root.querySelectorAll(':scope > .lay-ov').forEach(n => n.remove());
+  const keys = layKeys();
+  if (!keys.length) return false;
+  if (!keys.includes(laySel)) laySel = null;
+  const ov = h('div', { class: 'lay-ov' });
+  root.append(ov);
+  const frames = {};
+  for (const k of keys) {
+    const fr = h('div', { class: 'lay-fr' + (laySel === k ? ' sel' : ''), title: PART_LABEL[k] + ' verschieben' }, h('span', { class: 'lay-tag' }, PART_LABEL[k]));
+    const hds = k === 'join' ? ['se'] : ['nw', 'ne', 'sw', 'se'];
+    hds.forEach(d => fr.append(h('span', { class: 'cv-h cv-h-' + d, 'data-hd': d })));
+    fr.addEventListener('pointerdown', e => layDrag(e, k, e.target.dataset.hd || 'move'));
+    ov.append(fr);
+    frames[k] = fr;
+  }
+  const place = () => { for (const k of keys) { const r = layMeasure(k); Object.assign(frames[k].style, { left: r.x + '%', top: r.y + '%', width: r.w + '%', height: r.h + '%' }); } };
+  place();
+  preview.layFrames = frames;
+  preview.layPlace = place;
+  if (window.ResizeObserver) { layResize = new ResizeObserver(() => place()); layResize.observe(root); keys.forEach(k => layResize.observe(preview.parts[k])); }
+  return true;
+}
+function laySelect(k) {
+  laySel = k;
+  for (const [key, fr] of Object.entries(preview.layFrames || {})) fr.classList.toggle('sel', key === k);
+}
+/** Alle Bereiche einmal ausmessen und festschreiben, damit beim ersten Verschieben nichts springt */
+function layEnsureBox(s) {
+  s.box = s.box || {};
+  for (const k of layKeys()) {
+    if (s.box[k]) continue;
+    const r = layMeasure(k);
+    s.box[k] = k === 'join' ? { x: r.x, y: r.y, f: 1 } : r;
+  }
+}
+const clampN = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const r2 = v => Math.round(v * 100) / 100;
+function laySnap(b) {
+  // an Rand (5,5 %) und Mitte einrasten
+  const t = 1;
+  if (Math.abs(b.x - 5.5) < t) b.x = 5.5;
+  if (b.w != null) {
+    if (Math.abs(b.x + b.w - 94.5) < t) b.x = 94.5 - b.w;
+    if (Math.abs(b.x + b.w / 2 - 50) < t) b.x = 50 - b.w / 2;
+  }
+}
+function layDrag(e, k, mode) {
+  if (e.button > 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const s = pres.slides[current];
+  laySelect(k);
+  const root = preview.layoutRoot, fr = preview.layFrames[k];
+  const rr = root.getBoundingClientRect();
+  const size = layMeasure(k);
+  const sx = e.clientX, sy = e.clientY;
+  let moved = false, start = null;
+  try { fr.setPointerCapture(e.pointerId); } catch { /* egal */ }
+  const onMove = ev => {
+    if (!moved) {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+      moved = true;
+      layEnsureBox(s);
+      start = Object.assign({}, s.box[k]);
+    }
+    const dx = (ev.clientX - sx) / rr.width * 100, dy = (ev.clientY - sy) / rr.height * 100;
+    const b = s.box[k];
+    if (k === 'join') {
+      if (mode === 'move') {
+        b.x = r2(clampN(start.x + dx, 0, 100 - size.w));
+        b.y = r2(clampN(start.y + dy, 0, 100 - size.h));
+      } else {
+        const f0 = start.f || 1;
+        b.f = r2(clampN(f0 * (size.w + dx) / size.w, 0.5, 2.5));
+        const w = size.w * b.f / f0, hh = size.h * b.f / f0;
+        b.x = r2(clampN(b.x, 0, Math.max(0, 100 - w)));
+        b.y = r2(clampN(b.y, 0, Math.max(0, 100 - hh)));
+      }
+    } else if (mode === 'move') {
+      b.x = clampN(start.x + dx, 0, 100 - start.w);
+      b.y = clampN(start.y + dy, 0, 100 - start.h);
+      laySnap(b);
+      b.x = r2(b.x); b.y = r2(b.y);
+    } else {
+      const minW = 10, minH = 6;
+      let { x, y, w, h: hh } = start;
+      if (mode.includes('e')) w = clampN(start.w + dx, minW, 100 - start.x);
+      if (mode.includes('w')) { x = clampN(start.x + dx, 0, start.x + start.w - minW); w = start.w + start.x - x; }
+      if (mode.includes('s')) hh = clampN(start.h + dy, minH, 100 - start.y);
+      if (mode.includes('n')) { y = clampN(start.y + dy, 0, start.y + start.h - minH); hh = start.h + start.y - y; }
+      Object.assign(b, { x: r2(x), y: r2(y), w: r2(w), h: r2(hh) });
+    }
+    preview.applyBox(s.box);
+    preview.layPlace();
+  };
+  const onUp = () => {
+    fr.removeEventListener('pointermove', onMove);
+    fr.removeEventListener('pointerup', onUp);
+    fr.removeEventListener('pointercancel', onUp);
+    if (moved) changed();
+  };
+  fr.addEventListener('pointermove', onMove);
+  fr.addEventListener('pointerup', onUp);
+  fr.addEventListener('pointercancel', onUp);
+}
+$('#preview').addEventListener('pointerdown', e => { if (!canvasEd && laySel && !e.target.closest('.lay-fr')) laySelect(null); });
 
 // ---------------- Eigenschaften ----------------
 function field(label, input, hint) { return [h('label', {}, label), input, hint ? h('div', { class: 'hint', style: { marginTop: '4px' } }, hint) : null].filter(Boolean); }
@@ -662,6 +809,21 @@ document.addEventListener('keydown', e => {
       if (mod && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); canvasEd.duplicate(); return; }
       if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); canvasEd.startEditing(canvasEd.sel); return; }
     }
+  }
+  if (!canvasEd && laySel && pres.slides[current]) {
+    const s = pres.slides[current];
+    const step = e.shiftKey ? 2 : 0.5;
+    const k = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (k) {
+      e.preventDefault();
+      layEnsureBox(s);
+      const b = s.box[laySel];
+      b.x = r2(clampN(b.x + k[0], -10, 100));
+      b.y = r2(clampN(b.y + k[1], -10, 100));
+      changed();
+      return;
+    }
+    if (e.key === 'Escape') { laySelect(null); return; }
   }
   if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); select(current + 1); }
   if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); select(current - 1); }

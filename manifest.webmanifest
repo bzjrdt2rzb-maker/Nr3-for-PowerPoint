@@ -1,0 +1,17 @@
+{
+  "name": "Nr3 – Präsentieren mit Live-Umfragen",
+  "short_name": "Nr3",
+  "description": "PowerPoint präsentieren mit Live-Abstimmungen, Quiz und Fragen – das Publikum macht per Handy mit.",
+  "id": "./studio.html",
+  "start_url": "./studio.html",
+  "scope": "./",
+  "display": "standalone",
+  "lang": "de",
+  "background_color": "#3b5bdb",
+  "theme_color": "#3b5bdb",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

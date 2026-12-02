@@ -3,7 +3,7 @@
 
 // Versionsprüfung: Seite und Programmdateien müssen zusammenpassen (sonst einmal neu laden,
 // z. B. wenn der Browser noch alte Dateien zwischengespeichert hat)
-const APP_VERSION = '2026-12-02h';
+const APP_VERSION = '2026-12-02i';
 (() => {
   const meta = document.querySelector('meta[name="nr3-version"]');
   const pageVersion = meta && meta.content;
@@ -15,6 +15,9 @@ const APP_VERSION = '2026-12-02h';
   } catch { return; }
   location.reload();
 })();
+
+/** Läuft als App vom Home-Bildschirm (iPhone/iPad): neue Fenster öffnen dort Safari mit anderem Speicher */
+const IOS_HOME_APP = navigator.standalone === true;
 
 const TYPE_INFO = {
   content: { label: 'Text-Folie', icon: '📝', interactive: false },
@@ -432,12 +435,44 @@ class SlideView {
   }
 
   build(o) {
+    this.parts = {};
+    this.layoutRoot = this.stage;
+    this.stage.classList.remove('boxed');
+    this.buildSlide(o);
+    this.applyBox(o.slide.box);
+  }
+
+  /** Vom Nutzer verschobene/vergrößerte Bereiche (Titel, Ergebnis, QR-Kasten) anwenden – Angaben in % der Folie */
+  applyBox(box) {
+    const P = this.parts;
+    if (!box || !P) return;
+    let any = false;
+    for (const k of ['title', 'body']) {
+      const r = box[k], el = P[k];
+      if (!r || !el) continue;
+      any = true;
+      el.classList.add('boxed-part');
+      Object.assign(el.style, { position: 'absolute', left: r.x + '%', top: r.y + '%', width: r.w + '%', height: r.h + '%', right: 'auto', bottom: 'auto' });
+    }
+    const j = box.join;
+    if (j && P.join) {
+      any = true;
+      Object.assign(P.join.style, { left: j.x + '%', top: j.y + '%', right: 'auto', bottom: 'auto', transformOrigin: '0 0', transform: j.f && j.f !== 1 ? `scale(${j.f})` : '' });
+    }
+    if (any) this.stage.classList.add('boxed');
+    if (box.body && this.meta && this.metaFollowsBody) {
+      Object.assign(this.meta.style, { left: box.body.x + '%', top: `calc(${Math.min(box.body.y + box.body.h, 95)}% + 0.6cqw)` });
+    }
+  }
+
+  buildSlide(o) {
     const { slide } = o;
     const info = TYPE_INFO[slide.type];
     const st = this.stage;
     st.innerHTML = '';
     st.classList.toggle('interactive', info.interactive && o.showJoin !== false);
     this.renderer = null;
+    this.metaFollowsBody = false;
     this.resultBox = null;
     this.boardBox = null;
     this.boardKey = null;
@@ -468,32 +503,35 @@ class SlideView {
     st.append(inner);
 
     if (slide.type === 'leaderboard') {
-      inner.append(h('div', { class: 's-title' }, slide.title || 'Rangliste'));
-      this.boardBox = h('div', { class: 's-body' });
-      inner.append(this.boardBox);
+      this.parts.title = h('div', { class: 's-title' }, slide.title || 'Rangliste');
+      this.boardBox = this.parts.body = h('div', { class: 's-body' });
+      inner.append(this.parts.title, this.boardBox);
       return;
     }
 
     if (slide.type === 'content') {
       const hasText = !!(slide.text || '').trim();
-      const title = h('div', { class: 's-title' + (slide.title ? '' : ' s-placeholder') }, slide.title || (slide.image || hasText ? '' : 'Titel'));
+      const title = this.parts.title = h('div', { class: 's-title' + (slide.title ? '' : ' s-placeholder') }, slide.title || (slide.image || hasText ? '' : 'Titel'));
       const text = h('div', { class: 's-text', html: textToHtml(slide.text) });
       if (slide.image) {
-        inner.append(title, h('div', { class: 's-body' }, h('div', { class: 's-split' }, text, h('img', { src: imgSrc(slide.image), alt: '' }))));
+        this.parts.body = h('div', { class: 's-body' }, h('div', { class: 's-split' }, text, h('img', { src: imgSrc(slide.image), alt: '' })));
+        inner.append(title, this.parts.body);
       } else if (!hasText || (slide.text.split('\n').length <= 2 && !/^\s*[-*•–]\s/m.test(slide.text))) {
         inner.classList.add('s-cover');
         inner.append(title, text);
+        if (hasText) this.parts.body = text;
       } else {
-        inner.append(title, h('div', { class: 's-body' }, text));
+        this.parts.body = h('div', { class: 's-body' }, text);
+        inner.append(title, this.parts.body);
       }
       return;
     }
 
     // interaktiv
-    inner.append(h('div', { class: 's-title' + (slide.title ? '' : ' s-placeholder') }, slide.title || 'Deine Frage …'));
-    this.resultBox = h('div', { class: 's-body' });
-    inner.append(this.resultBox);
-    if (o.showJoin !== false) st.append(joinBox(o.code));
+    this.parts.title = h('div', { class: 's-title' + (slide.title ? '' : ' s-placeholder') }, slide.title || 'Deine Frage …');
+    this.resultBox = this.parts.body = h('div', { class: 's-body' });
+    inner.append(this.parts.title, this.resultBox);
+    if (o.showJoin !== false) { this.parts.join = joinBox(o.code); st.append(this.parts.join); }
     this.meta = h('div', { class: 's-meta' });
     st.append(this.meta);
     this.renderer = RENDERERS[slide.type](slide, this.ctx);
@@ -525,18 +563,21 @@ class SlideView {
     const titleW = 100 - 2 * mx - (showJoin ? 36 : 0);
 
     // Hintergrund + kleine Randelemente der Vorlage – aber nichts, was unter Titel, QR-Kasten oder Inhalt läge
-    const busy = [{ x: mx, y: top, w: titleW, h: titleH }, { x: mx, y: bodyTop, w: 100 - 2 * mx, h: bodyBottom - bodyTop }];
-    if (showJoin) busy.push({ x: 62, y: 0, w: 38, h: top + H(10.5) });
+    const B = slide.box || {};
+    const busy = [B.title || { x: mx, y: top, w: titleW, h: titleH }, B.body || { x: mx, y: bodyTop, w: 100 - 2 * mx, h: bodyBottom - bodyTop }];
+    if (showJoin) busy.push(Object.assign(B.join ? { x: B.join.x, y: B.join.y, w: 32 * (B.join.f || 1), h: H(10.5) * (B.join.f || 1) } : { x: 62, y: 0, w: 38, h: top + H(10.5) }, { join: true }));
     const rectOf = it => it.kind === 'line'
       ? { x: Math.min(it.x1, it.x2), y: Math.min(it.y1, it.y2), w: Math.max(0.5, Math.abs(it.x2 - it.x1)), h: Math.max(0.5, Math.abs(it.y2 - it.y1)) }
       : it;
     const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
-    const free = it => { const r = rectOf(it); const area = Math.max(0.01, r.w * r.h); return busy.every(b => overlap(r, b) / area < 0.2); };
+    // Linien und durchgehende Balken dürfen unter dem QR-Kasten weiterlaufen (er hat einen eigenen Hintergrund)
+    const free = it => { const r = rectOf(it); const area = Math.max(0.01, r.w * r.h); const band = Math.min(r.w, r.h) <= 3 || r.w >= 50 || r.h >= 50; return busy.every(b => (b.join && band) || overlap(r, b) / area < 0.2); };
     const deco = (d.items || []).filter(it => Canvas.isDecoration(it) && (Canvas.isBackdrop(it) || free(it)));
     const { wrap, cv } = Canvas.render({ aspect: d.aspect, bg: d.bg, items: deco });
     st.append(wrap);
     const lay = h('div', { class: 's-design' });
     cv.append(lay);
+    this.layoutRoot = lay;
 
     let join = null;
     if (showJoin) {
@@ -559,12 +600,15 @@ class SlideView {
     });
     lay.append(title);
     if (join) lay.append(join);
+    this.parts.title = title;
+    this.parts.join = join;
 
     const body = h('div', { class: 's-body d-body' });
     place(body, { x: mx, y: bodyTop, w: 100 - 2 * mx, h: bodyBottom - bodyTop });
     if (d.body && d.body.color) body.style.color = d.body.color;
     if (d.body && d.body.font) body.style.fontFamily = Canvas.fontCss(d.body.font);
     lay.append(body);
+    this.parts.body = body;
 
     if (slide.type === 'join') {
       body.classList.add('s-joinslide');
@@ -581,6 +625,7 @@ class SlideView {
     this.resultBox = body;
     this.meta = h('div', { class: 's-meta d-meta' });
     Object.assign(this.meta.style, { left: mx + '%', top: `calc(${bodyBottom}% + 0.6cqw)` });
+    this.metaFollowsBody = true;
     lay.append(this.meta);
     this.renderer = RENDERERS[slide.type](slide, this.ctx);
     this.showingEmpty = null;
