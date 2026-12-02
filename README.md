@@ -82,6 +82,11 @@ Notizen, 4 Designs, Tastenkürzel (`?` im Präsentationsmodus).
 - **Verbindung:** Wie beim Mehrspieler-Raum im Spiel verbinden sich die Handys per WebRTC **direkt** mit dem
   Präsentations-Fenster. Der öffentliche Dienst **PeerJS** (0.peerjs.com) hilft nur beim Verbindungsaufbau –
   Folien, Fragen und Antworten laufen nicht darüber. Am zuverlässigsten klappt es, wenn alle im **gleichen Netz** sind.
+- **Handy findet den Raum nicht / verbindet sich nicht?** Die Handy-Seite zeigt jetzt genau, woran es liegt
+  (Vermittlung nicht erreichbar · Raum nicht geöffnet · Netzwerk blockiert die Verbindung) und hat ein
+  aufklappbares Protokoll. Der **Systemcheck** prüft, welche Verbindungswege das Netzwerk zulässt. Viele
+  Firmen-WLANs trennen Geräte voneinander (Client-Isolation) – dann klappt es nur über Relais-Server (TURN,
+  Port 3478 UDP/TCP) oder mit mobilen Daten.
 - Teilnehmende sind **anonym** (zufällige ID im Browser, damit man seine Stimme ändern kann).
 - Animationen, Übergänge und Videos aus PowerPoint werden nicht übernommen; Bilder im Format EMF/WMF
   und eingebettete Objekte werden im Editor gestrichelt markiert. Fehlt eine Schrift auf dem Gerät, wird eine

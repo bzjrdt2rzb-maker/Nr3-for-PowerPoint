@@ -168,6 +168,7 @@ class LiveRoom {
     this.onChange = onChange || (() => {});
     this.conns = new Map(); // conn -> { pid, tokens, last }
     this.status = 'connecting';
+    this.failedJoins = 0;
     this.statusText = 'Raum wird geöffnet …';
     this.peer = null;
     this.saveTimer = null;
@@ -194,7 +195,7 @@ class LiveRoom {
       revealed: !!(slide && this.live.reveal[slide.id]),
       results: aggregate(this.live, slide),
       audience: this.audience(),
-      status: this.status, statusText: this.statusText,
+      status: this.status, statusText: this.statusText, failedJoins: this.failedJoins,
       survey: this.pres.surveyMode ? { released: !!this.live.released, locked: !!this.live.surveyLocked, participants: this.surveyParticipants(), questions: this.questions().length } : null,
     };
   }
@@ -320,10 +321,18 @@ class LiveRoom {
     this.peer = peer;
     let opened = false;
     peer.on('open', () => { opened = true; this.setStatus('open', ''); this.changed(false); });
+    // iPad/Handy: nach Standby oder App-Wechsel die Vermittlung sofort wieder verbinden
+    if (!this.visHandler) {
+      this.visHandler = () => { if (document.visibilityState === 'visible' && this.peer && this.peer.disconnected && !this.peer.destroyed) { try { this.peer.reconnect(); } catch { /* egal */ } } };
+      document.addEventListener('visibilitychange', this.visHandler);
+    }
     peer.on('connection', conn => this.accept(conn));
     peer.on('disconnected', () => {
-      // Vermittlung weg – bestehende Verbindungen bleiben bestehen
-      if (this.peer === peer && !peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch { /* egal */ } }, 1500);
+      // Vermittlung weg – bestehende Verbindungen bleiben bestehen, neue Teilnehmende können aber nicht beitreten
+      if (this.peer !== peer || peer.destroyed) return;
+      this.setStatus('reconnecting', 'Verbindung zur Vermittlung unterbrochen – neue Teilnehmende können gerade nicht beitreten. Verbinde neu …');
+      const again = () => { if (this.peer === peer && !peer.destroyed && peer.disconnected) { try { peer.reconnect(); } catch { /* egal */ } setTimeout(again, 5000); } };
+      setTimeout(again, 1000);
     });
     peer.on('error', err => {
       const type = err && err.type;
@@ -352,6 +361,12 @@ class LiveRoom {
   accept(conn) {
     const c = { pid: null, tokens: 10, last: Date.now() };
     this.conns.set(conn, c);
+    // Handy hat den Raum gefunden – kommt die direkte Verbindung zustande?
+    let counted = false;
+    const failed = () => { if (!counted && !conn.open) { counted = true; this.failedJoins++; this.conns.delete(conn); this.onChange(this.view()); } };
+    const t = setTimeout(failed, 20000);
+    conn.on('open', () => clearTimeout(t));
+    conn.on('iceStateChanged', st => { if (st === 'failed') { clearTimeout(t); failed(); } });
     conn.on('data', msg => {
       // einfache Begrenzung: max. ~10 Nachrichten pro Sekunde
       const now = Date.now();

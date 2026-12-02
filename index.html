@@ -2,12 +2,12 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02c">
+<meta name="nr3-version" content="2026-12-02d">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#3b5bdb">
 <title>Mitmachen</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02c">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02d">
 <style>
   body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
   header { padding: 14px 18px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -32,6 +32,10 @@
   .sv-card h2 { font-size: 16px; margin-bottom: 10px; color: var(--text); text-transform: none; letter-spacing: 0; }
   .sv-result { margin-top: 0; }
   .sv-entry { background: var(--surface-2); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; font-size: 14px; overflow-wrap: anywhere; }
+  .fail-tips { margin: 8px 0 18px; padding-left: 20px; color: var(--muted); }
+  .fail-tips li { margin: 6px 0; }
+  .fail-log { margin-top: 18px; font-size: 13px; color: var(--muted); }
+  .fail-log pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); padding: 10px; border-radius: 8px; font-size: 11px; max-height: 40vh; overflow: auto; }
   .studio-link { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 14px; }
   .big-btn { width: 100%; padding: 15px; font-size: 17px; margin-top: 14px; border-radius: 12px; }
   .opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 15px 16px; margin-bottom: 10px; border-radius: 12px;
@@ -74,8 +78,8 @@
 <main id="main"></main>
 <footer>Anonym · Nr3 for PowerPoint</footer>
 
-<script src="vendor/peerjs.min.js?v=2026-12-02c"></script>
-<script src="assets/common.js?v=2026-12-02c"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02d"></script>
+<script src="assets/common.js?v=2026-12-02d"></script>
 <script>
 'use strict';
 const main = document.getElementById('main');
@@ -136,12 +140,14 @@ function waiting(text) {
 
 function leave() {
   clearTimeout(retryTimer);
-  if (peer) { try { peer.destroy(); } catch { /* egal */ } }
+  const p = peer;
   peer = null; conn = null;
+  if (p) { try { p.destroy(); } catch { /* egal */ } }
 }
 
 function start(c) {
   code = c;
+  roomTries = 0;
   sStep = 0; sDone = false;
   loadStep();
   everConnected = false;
@@ -151,38 +157,102 @@ function start(c) {
   connect();
 }
 
+// Verbindungsprotokoll (zum Aufklappen bei Problemen)
+const connLog = [];
+function note(msg) {
+  const t = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  connLog.push(t + '  ' + msg);
+  if (connLog.length > 40) connLog.shift();
+}
+
+const FAIL = {
+  broker: { emoji: '📡', title: 'Der Vermittlungsdienst ist nicht erreichbar',
+    tips: ['Prüfe, ob dein Handy Internet hat.', 'Manche Firmennetze sperren den Dienst (0.peerjs.com) – probiere es mit mobilen Daten statt WLAN.'] },
+  room: { emoji: '🔍', title: 'Der Raum {code} ist gerade nicht geöffnet',
+    tips: ['Läuft die Präsentation noch (▶ Präsentieren)?', 'Auf dem Präsentations-Gerät muss die Präsentation im Vordergrund geöffnet sein – nicht gesperrt oder im Hintergrund.', 'Stimmt der Code?'] },
+  direct: { emoji: '🧱', title: 'Raum gefunden – aber das Netzwerk lässt keine Verbindung zu',
+    tips: ['Viele Firmen-WLANs trennen Geräte voneinander (Client-Isolation) und sperren die nötigen Verbindungen.', 'Probiere es mit mobilen Daten statt WLAN.', 'Falls es bei allen so ist: Die IT kann WebRTC/TURN (Port 3478 UDP/TCP) freigeben – Details im Systemcheck.'] },
+  other: { emoji: '⚠️', title: 'Verbindung fehlgeschlagen', tips: ['Bitte nochmal versuchen.'] },
+};
+
+function showFailure(kind, detail) {
+  leave();
+  renderedKey = null;
+  const f = FAIL[kind] || FAIL.other;
+  $('dot').classList.add('off');
+  main.innerHTML = '';
+  main.append(h('div', { class: 'waiting', style: { marginTop: '6vh' } },
+    h('div', { class: 'emoji' }, f.emoji), h('h1', {}, f.title.replace('{code}', code))),
+    h('ul', { class: 'fail-tips' }, f.tips.map(t => h('li', {}, t))),
+    h('button', { class: 'btn primary big-btn', onclick: () => start(code) }, 'Nochmal versuchen'),
+    h('button', { class: 'btn big-btn', onclick: () => { history.replaceState(null, '', location.pathname); showCodeEntry(); } }, 'Anderen Code eingeben'),
+    h('details', { class: 'fail-log' }, h('summary', {}, 'Details für die Fehlersuche'),
+      h('pre', {}, [`Code: ${code}`, `Fehler: ${kind}${detail ? ' (' + detail + ')' : ''}`, navigator.userAgent, '', ...connLog].join('\n')),
+      h('a', { href: 'check.html' }, 'Systemcheck öffnen')));
+}
+
+let roomTries = 0;
 function connect() {
   leave();
-  if (!window.Peer) { showCodeEntry('Die Verbindung konnte nicht geladen werden. Bist du online?'); return; }
+  if (!window.Peer) { showFailure('broker', 'PeerJS nicht geladen'); return; }
+  note('Verbinde mit Vermittlung …');
   const p = new window.Peer(peerOptions());
   peer = p;
-  let opened = false;
-  const timer = setTimeout(() => {
-    if (opened || peer !== p) return;
-    if (everConnected) retry(); else showCodeEntry('Raum nicht gefunden. Stimmt der Code und läuft die Präsentation noch?');
-  }, 15000);
+  let opened = false, brokerOk = false, iceTimer = null;
+  const fail = (kind, detail) => {
+    if (peer !== p || opened) return;
+    clearTimeout(brokerTimer); clearTimeout(iceTimer);
+    note('Fehler: ' + kind + (detail ? ' – ' + detail : ''));
+    if (everConnected) { $('dot').classList.add('off'); retry(); return; }
+    // Raum (noch) nicht offen: einige Male automatisch erneut suchen (z. B. wenn die Präsentation gerade neu lädt)
+    if (kind === 'room' && roomTries < 2) {
+      roomTries++;
+      waiting(`Raum ${code} wird gesucht … (Versuch ${roomTries + 1})`);
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(connect, 3000);
+      return;
+    }
+    showFailure(kind, detail);
+  };
+  const brokerTimer = setTimeout(() => { if (!brokerOk) fail('broker', 'keine Antwort'); }, 15000);
   p.on('open', () => {
+    brokerOk = true;
+    clearTimeout(brokerTimer);
+    note('Vermittlung erreicht, suche Raum ' + code);
     const c = p.connect(PEER_PREFIX + code, { serialization: 'json', reliable: true });
+    // Raum gefunden, aber direkte Verbindung kommt nicht zustande?
+    iceTimer = setTimeout(() => {
+      const pc = c.peerConnection;
+      const st = pc ? pc.iceConnectionState : 'unbekannt';
+      // Hat die Präsentation geantwortet, gibt es den Raum – dann scheitert es an der Verbindung selbst
+      fail(pc && pc.remoteDescription ? 'direct' : 'room', 'ICE ' + st);
+    }, 20000);
+    c.on('iceStateChanged', st => {
+      note('Verbindungsaufbau: ' + st);
+      if (st === 'failed' && !opened) fail('direct', 'ICE failed');
+    });
     c.on('open', () => {
       if (peer !== p) return;
-      opened = true; everConnected = true; conn = c;
-      clearTimeout(timer);
+      opened = true; everConnected = true; conn = c; roomTries = 0;
+      clearTimeout(iceTimer);
+      note('Verbunden ✓');
       $('dot').classList.remove('off');
       c.send({ t: 'hello', pid });
     });
     c.on('data', onMessage);
-    c.on('close', () => { if (peer === p) { $('dot').classList.add('off'); retry(); } });
+    c.on('close', () => { if (peer === p && opened) { note('Verbindung beendet'); $('dot').classList.add('off'); retry(); } });
   });
   p.on('error', err => {
     if (peer !== p) return;
-    const type = err && err.type;
+    const type = (err && err.type) || 'unbekannt';
+    note('PeerJS-Fehler: ' + type);
     if (opened && type !== 'peer-unavailable' && type !== 'network') return;
-    clearTimeout(timer);
-    if (everConnected) { $('dot').classList.add('off'); retry(); return; }
-    if (type === 'peer-unavailable') showCodeEntry('Raum nicht gefunden. Stimmt der Code und läuft die Präsentation noch?');
-    else showCodeEntry('Verbindung fehlgeschlagen. Prüfe deine Internetverbindung und versuche es nochmal.');
+    if (type === 'peer-unavailable') fail('room', type);
+    else if (['network', 'server-error', 'socket-error', 'socket-closed', 'unavailable-id'].includes(type)) fail(brokerOk ? 'other' : 'broker', type);
+    else if (type === 'browser-incompatible') fail('other', 'Browser unterstützt keine direkten Verbindungen');
+    else fail('other', type);
   });
-  p.on('disconnected', () => { if (peer === p && !opened) { try { p.reconnect(); } catch { /* egal */ } } });
+  p.on('disconnected', () => { if (peer === p && !opened) { note('Vermittlung getrennt, verbinde neu'); try { p.reconnect(); } catch { /* egal */ } } });
 }
 
 // Präsentation neu geladen oder kurz weg: automatisch wieder verbinden

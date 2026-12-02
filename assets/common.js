@@ -3,7 +3,7 @@
 
 // Versionsprüfung: Seite und Programmdateien müssen zusammenpassen (sonst einmal neu laden,
 // z. B. wenn der Browser noch alte Dateien zwischengespeichert hat)
-const APP_VERSION = '2026-12-02c';
+const APP_VERSION = '2026-12-02d';
 (() => {
   const meta = document.querySelector('meta[name="nr3-version"]');
   const pageVersion = meta && meta.content;
@@ -30,7 +30,17 @@ const TYPE_INFO = {
 
 // Raum-Verbindung (PeerJS): gleicher Präfix für Moderator und Teilnehmende
 const PEER_PREFIX = 'nr3-praesentation-v1-';
-const peerOptions = () => Object.assign({ debug: 0 }, window.NR3_PEER || {});
+// Verbindungswege: direkt (WLAN), über STUN (Internet) und – falls das Netzwerk direkte Verbindungen
+// blockiert – über die Relais-Server von PeerJS (auch per TCP, das lassen manche Firewalls eher durch).
+const ICE_SERVERS = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  {
+    urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478', 'turn:eu-0.turn.peerjs.com:3478?transport=tcp', 'turn:us-0.turn.peerjs.com:3478?transport=tcp'],
+    username: 'peerjs', credential: 'peerjsp',
+  },
+];
+const peerOptions = () => Object.assign({ debug: 0, config: { iceServers: ICE_SERVERS } }, window.NR3_PEER || {});
 
 function newSlideId() {
   const a = new Uint8Array(10);

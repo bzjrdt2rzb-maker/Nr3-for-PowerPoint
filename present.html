@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02c">
+<meta name="nr3-version" content="2026-12-02d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Präsentation</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02c">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02d">
 <style>
   html, body { height: 100%; overflow: hidden; background: #000; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -100,12 +100,12 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02c"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02c"></script>
-<script src="assets/common.js?v=2026-12-02c"></script>
-<script src="assets/canvas.js?v=2026-12-02c"></script>
-<script src="assets/store.js?v=2026-12-02c"></script>
-<script src="assets/live.js?v=2026-12-02c"></script>
+<script src="vendor/qrcode.js?v=2026-12-02d"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02d"></script>
+<script src="assets/common.js?v=2026-12-02d"></script>
+<script src="assets/canvas.js?v=2026-12-02d"></script>
+<script src="assets/store.js?v=2026-12-02d"></script>
+<script src="assets/live.js?v=2026-12-02d"></script>
 <script>
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -122,6 +122,8 @@ const view = new SlideView($('stage'), { admin: true, onModerate: (action, paylo
 const control = (action, extra) => room && room.control(action, extra);
 
 function slide() { return v ? v.slide : null; }
+let dismissedFails = 0;
+$('conn').addEventListener('click', () => { if (v && v.failedJoins) { dismissedFails = v.failedJoins; render(v); } });
 
 function render(next) {
   v = next;
@@ -154,9 +156,13 @@ function render(next) {
   $('qrBigCode').innerHTML = v.code ? qrSvg(joinLink(v.code)) : '';
   $('qrBigUrl').textContent = shortJoinUrl();
   $('qrBigNum').textContent = v.code || '…';
-  $('conn').style.display = v.status === 'open' ? 'none' : 'block';
-  $('conn').textContent = v.statusText;
-  $('conn').style.background = v.status === 'error' ? '#c92a2a' : '#495057';
+  const failNote = v.status === 'open' && v.failedJoins > dismissedFails;
+  $('conn').style.display = v.status === 'open' && !failNote ? 'none' : 'block';
+  $('conn').textContent = failNote
+    ? `⚠️ ${plural(v.failedJoins, 'Handy hat', 'Handys haben')} den Raum gefunden, konnte${v.failedJoins === 1 ? '' : 'n'} sich aber nicht verbinden – das Netzwerk blockiert vermutlich direkte Verbindungen. Tipp: Systemcheck auf beiden Geräten. (Klicken zum Ausblenden)`
+    : v.statusText;
+  $('conn').style.background = v.status === 'error' ? '#c92a2a' : failNote ? '#b35c00' : '#495057';
+  $('conn').style.cursor = failNote ? 'pointer' : '';
 }
 
 // Navigation

@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02c">
+<meta name="nr3-version" content="2026-12-02d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Systemcheck</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02c">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02d">
 <style>
   main { max-width: 720px; margin: 0 auto; padding: 24px 16px 60px; }
   h1 { font-size: 22px; margin-bottom: 6px; }
@@ -38,13 +38,13 @@
     <input type="file" id="file" hidden>
   </div>
 </main>
-<script src="vendor/fflate.min.js?v=2026-12-02c"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02c"></script>
-<script src="assets/common.js?v=2026-12-02c"></script>
-<script src="assets/canvas.js?v=2026-12-02c"></script>
-<script src="assets/store.js?v=2026-12-02c"></script>
-<script src="assets/pptx.js?v=2026-12-02c"></script>
-<script src="assets/import.js?v=2026-12-02c"></script>
+<script src="vendor/fflate.min.js?v=2026-12-02d"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02d"></script>
+<script src="assets/common.js?v=2026-12-02d"></script>
+<script src="assets/canvas.js?v=2026-12-02d"></script>
+<script src="assets/store.js?v=2026-12-02d"></script>
+<script src="assets/pptx.js?v=2026-12-02d"></script>
+<script src="assets/import.js?v=2026-12-02d"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -120,6 +120,22 @@ async function run() {
   if (!window.RTCPeerConnection) rtc('fail', 'Dieser Browser unterstützt keine direkten Verbindungen.');
   else rtc('ok', 'wird unterstützt');
 
+  // Welche Verbindungswege lässt dieses Netzwerk zu?
+  const ice = row('Verbindungswege in diesem Netzwerk');
+  try {
+    const types = await withTimeout(gatherIce(), 12000, 'keine Antwort');
+    const has = t => types.has(t);
+    const lines = [
+      (has('host') ? '✓' : '✗') + ' direkt im WLAN',
+      (has('srflx') ? '✓' : '✗') + ' über das Internet (STUN)',
+      (has('relay') ? '✓' : '✗') + ' über Relais (TURN) – klappt auch, wenn Geräte im WLAN getrennt sind',
+    ];
+    const status = has('relay') ? 'ok' : has('srflx') ? 'warn' : 'fail';
+    ice(status, lines.join('\n') + (status === 'ok' ? '' : status === 'warn'
+      ? '\nRelais blockiert: Funktioniert nur, wenn sich die Geräte direkt erreichen. In Firmen-WLANs mit getrennten Geräten (Client-Isolation) klappt es dann nicht – mobile Daten testen oder die IT bitten, TURN (Port 3478 UDP/TCP) freizugeben.'
+      : '\nDas Netzwerk blockiert Verbindungen nach außen. Mobile Daten testen oder die IT bitten, WebRTC (STUN/TURN, Port 3478 und 19302) freizugeben.'));
+  } catch (e) { ice('warn', 'Test nicht möglich: ' + describeError(e)); }
+
   const peer = row('Raum-Vermittlung (PeerJS)');
   try {
     await withTimeout(new Promise((res, rej) => {
@@ -129,6 +145,22 @@ async function run() {
     }), 12000, 'keine Antwort');
     peer('ok', 'erreichbar');
   } catch (e) { peer('fail', 'Nicht erreichbar (' + e.message + '). Evtl. blockiert das Netzwerk (Firmen-Firewall). Ohne Vermittlung kann kein Raum geöffnet werden.'); }
+}
+
+/** ICE-Kandidaten sammeln: host = direkt, srflx = über STUN, relay = über TURN */
+async function gatherIce() {
+  const types = new Set();
+  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  pc.createDataChannel('test');
+  pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) { const m = / typ (\w+)/.exec(e.candidate.candidate); if (m) types.add(m[1]); } };
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise(res => {
+    const done = () => res();
+    pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') done(); };
+    setTimeout(done, 9000);
+  });
+  pc.close();
+  return types;
 }
 
 $('again').onclick = run;
