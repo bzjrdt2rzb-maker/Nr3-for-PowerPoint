@@ -20,6 +20,9 @@ Keine Installation, kein Konto: einfach den Link öffnen.
 2. Im Editor **Abstimmungen** zwischen die Folien setzen.
 3. **▶ Präsentieren** – dabei wird ein **Raum mit 4-stelligem Code** geöffnet (wie bei einem Mehrspieler-Spiel).
 4. Das Publikum scannt den **QR-Code** auf der Folie oder öffnet den Link und gibt den **Raumcode** ein.
+   **📲 Einladen** (in Übersicht, Editor und Präsentation) zeigt QR-Code, Link und Raumcode – zum Kopieren,
+   Teilen (Mail, Teams, AirDrop) oder als Bild für die eigene PowerPoint. Jede Präsentation hat einen festen
+   Raumcode; vorab verschickte Links funktionieren, sobald du präsentierst.
 5. Ergebnisse erscheinen live; am Ende als **CSV (Excel)** herunterladen.
 
 ## Folientypen
@@ -29,6 +32,7 @@ Keine Installation, kein Konto: einfach den Link öffnen.
 | 📝 Text-Folie | Titel, Text, Aufzählungen, optional mit Bild |
 | 🎨 PowerPoint-Folie | Frei gestaltbar wie in PowerPoint – importierte .pptx-Folien oder neu angelegt |
 | 🖼️ Bild-Folie | Bildschirmfüllend, z. B. Seite aus einer PDF |
+| 📲 Einladung | Großer QR-Code, Adresse und Raumcode – ideal als erste Folie |
 | 📊 Abstimmung | Multiple Choice (Einfach-/Mehrfachauswahl), Balken- oder Kreisdiagramm |
 | 🎚️ Skala | Bewertung 1–3 bis 1–10 mit Durchschnitt |
 | ☁️ Wortwolke | Begriffe sammeln, häufige Wörter werden größer |

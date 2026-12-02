@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02a">
+<meta name="nr3-version" content="2026-12-02b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Präsentation</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02a">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02b">
 <style>
   html, body { height: 100%; overflow: hidden; background: #000; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -61,6 +61,7 @@
   <button id="reveal" title="Ergebnisse aufdecken (R)">👁 Ergebnisse</button>
   <button id="reset" title="Antworten dieser Folie löschen">↺ Zurücksetzen</button>
   <span class="sep"></span>
+  <button id="inviteBtn" title="Link kopieren, teilen, QR-Code speichern">📲 Einladen</button>
   <button id="qrBtn" title="Großer QR-Code (Q)">QR</button>
   <button id="csvBtn" title="Ergebnisse als CSV (Excel) herunterladen">CSV</button>
   <button id="notesBtn" title="Notizen (N)">Notizen</button>
@@ -85,7 +86,7 @@
       <tr><td><kbd>←</kbd> <kbd>Bild ↑</kbd></td><td>Vorherige Folie</td></tr>
       <tr><td><kbd>Pos1</kbd> / <kbd>Ende</kbd></td><td>Erste / letzte Folie</td></tr>
       <tr><td><kbd>F</kbd></td><td>Vollbild</td></tr>
-      <tr><td><kbd>Q</kbd></td><td>Großer QR-Code</td></tr>
+      <tr><td><kbd>Q</kbd></td><td>Großer QR-Code (📲 Einladen: Link kopieren/teilen)</td></tr>
       <tr><td><kbd>R</kbd></td><td>Ergebnisse aufdecken / verbergen</td></tr>
       <tr><td><kbd>L</kbd></td><td>Abstimmung schließen / öffnen</td></tr>
       <tr><td><kbd>B</kbd> oder <kbd>.</kbd></td><td>Schwarzer Bildschirm</td></tr>
@@ -96,12 +97,12 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02a"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02a"></script>
-<script src="assets/common.js?v=2026-12-02a"></script>
-<script src="assets/canvas.js?v=2026-12-02a"></script>
-<script src="assets/store.js?v=2026-12-02a"></script>
-<script src="assets/live.js?v=2026-12-02a"></script>
+<script src="vendor/qrcode.js?v=2026-12-02b"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02b"></script>
+<script src="assets/common.js?v=2026-12-02b"></script>
+<script src="assets/canvas.js?v=2026-12-02b"></script>
+<script src="assets/store.js?v=2026-12-02b"></script>
+<script src="assets/live.js?v=2026-12-02b"></script>
 <script>
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -155,6 +156,7 @@ $('reset').onclick = () => { if (confirm('Alle Antworten dieser Folie löschen?'
 $('csvBtn').onclick = () => downloadBlob(exportCsv(pres, room.live), (pres.title || 'ergebnisse') + ' – Ergebnisse.csv');
 const toggle = (el, force) => el.classList.toggle('show', force);
 $('qrBtn').onclick = () => toggle($('qrBig'));
+$('inviteBtn').onclick = () => { if (room) inviteDialog({ code: room.live.code, title: pres.title, live: room.status === 'open' }); };
 $('qrBig').onclick = () => toggle($('qrBig'), false);
 $('notesBtn').onclick = () => toggle($('notes'));
 $('helpBtn').onclick = () => toggle($('help'));
@@ -175,6 +177,7 @@ function fullscreen() {
 
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || !room) return;
+  if (document.querySelector('.invite-dialog')) return;
   const k = e.key;
   if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(k)) { e.preventDefault(); go('next'); }
   else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(k)) { e.preventDefault(); go('prev'); }

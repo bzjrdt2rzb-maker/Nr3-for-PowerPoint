@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const SLIDE_TYPES = ['content', 'image', 'canvas', 'choice', 'scale', 'wordcloud', 'open', 'qa'];
+const SLIDE_TYPES = ['content', 'image', 'canvas', 'join', 'choice', 'scale', 'wordcloud', 'open', 'qa'];
 const INTERACTIVE = ['choice', 'scale', 'wordcloud', 'open', 'qa'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -95,6 +95,13 @@ const Store = (() => {
   }
   const saveLive = l => tx('live', 'readwrite', s => req(s.put(JSON.parse(JSON.stringify(l)))));
 
+  /** Fester Raumcode pro Präsentation – wird beim ersten Bedarf angelegt (auch schon vor dem Präsentieren) */
+  async function ensureRoomCode(id) {
+    const l = await getLive(id);
+    if (!l.code) { l.code = makeRoomCode(); await saveLive(l); }
+    return l.code;
+  }
+
   // ---------------- Bilder ----------------
   const urls = new Map();
   /** Speichert ein Bild (Blob, ArrayBuffer oder Uint8Array) und liefert eine Referenz "idb:<hash>". */
@@ -166,7 +173,7 @@ const Store = (() => {
     return save(p);
   }
 
-  return { list, get, save, create, remove, duplicate, getLive, saveLive, putImage, loadImages, preload, exportFile, importFile, gcImages, urls, channel };
+  return { list, get, save, create, remove, duplicate, getLive, saveLive, ensureRoomCode, putImage, loadImages, preload, exportFile, importFile, gcImages, urls, channel };
 })();
 
 /** Alle Bild-Referenzen einer Folie */

@@ -268,8 +268,9 @@ class LiveRoom {
 
   start(attempt = 0) {
     if (!window.Peer) { this.setStatus('error', 'Live-Verbindung nicht verfügbar (Bibliothek nicht geladen).'); return; }
-    if (!this.live.code || attempt >= 4) { this.live.code = makeRoomCode(); Store.saveLive(this.live); }
-    this.setStatus('connecting', 'Raum wird geöffnet …');
+    // Der Code bleibt möglichst gleich (er wurde evtl. schon verschickt) – erst nach ~30 s ein neuer
+    if (!this.live.code || attempt >= 12) { this.live.code = makeRoomCode(); Store.saveLive(this.live); if (attempt >= 12) toast('Raumcode war belegt – neuer Code: ' + this.live.code); }
+    this.setStatus('connecting', attempt ? `Raum ${this.live.code} wird geöffnet … (Versuch ${attempt + 1})` : 'Raum wird geöffnet …');
     const peer = new window.Peer(PEER_PREFIX + this.live.code, peerOptions());
     this.peer = peer;
     let opened = false;
@@ -286,7 +287,7 @@ class LiveRoom {
       if (this.peer !== peer) return;
       if (type === 'unavailable-id') {
         // Code belegt (z. B. Seite gerade neu geladen): kurz warten, dann ggf. neuen Code nehmen
-        setTimeout(() => this.start(attempt + 1), attempt < 3 ? 2500 : 0);
+        setTimeout(() => this.start(attempt + 1), attempt < 11 ? 2500 : 0);
       } else {
         this.setStatus('error', 'Keine Verbindung zum Vermittlungsdienst. Versuche es erneut …');
         setTimeout(() => { if (this.peer === peer) this.start(attempt); }, 5000);

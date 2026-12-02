@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02a">
+<meta name="nr3-version" content="2026-12-02b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Editor</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02a">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02b">
 <style>
   html, body { height: 100%; }
   body { display: flex; flex-direction: column; }
@@ -79,6 +79,7 @@
     <option value="blue">Design: Blau</option>
     <option value="green">Design: Grün</option>
   </select>
+  <button class="btn" id="inviteBtn" title="QR-Code und Link zum Mitmachen">📲 Einladen</button>
   <a class="btn primary" id="presentBtn">▶ Präsentieren</a>
 </header>
 <div class="layout">
@@ -117,13 +118,13 @@
 <input type="file" id="importFiles" multiple hidden>
 <input type="file" id="singleFile" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 
-<script src="vendor/qrcode.js?v=2026-12-02a"></script>
-<script src="assets/common.js?v=2026-12-02a"></script>
-<script src="assets/canvas.js?v=2026-12-02a"></script>
-<script src="assets/store.js?v=2026-12-02a"></script>
-<script src="vendor/fflate.min.js?v=2026-12-02a"></script>
-<script src="assets/pptx.js?v=2026-12-02a"></script>
-<script src="assets/import.js?v=2026-12-02a"></script>
+<script src="vendor/qrcode.js?v=2026-12-02b"></script>
+<script src="assets/common.js?v=2026-12-02b"></script>
+<script src="assets/canvas.js?v=2026-12-02b"></script>
+<script src="assets/store.js?v=2026-12-02b"></script>
+<script src="vendor/fflate.min.js?v=2026-12-02b"></script>
+<script src="assets/pptx.js?v=2026-12-02b"></script>
+<script src="assets/import.js?v=2026-12-02b"></script>
 <script>
 'use strict';
 const id = new URLSearchParams(location.search).get('id');
@@ -141,6 +142,7 @@ const DEFAULTS = {
   wordcloud: () => ({ type: 'wordcloud', title: 'Beschreibt es in einem Wort', maxWords: 3 }),
   open: () => ({ type: 'open', title: 'Was möchtet ihr uns mitgeben?', maxEntries: 3 }),
   qa: () => ({ type: 'qa', title: 'Eure Fragen' }),
+  join: () => ({ type: 'join', title: 'Macht mit!' }),
   canvas: () => ({
     type: 'canvas', title: 'Neue Folie', aspect: deckAspect(), bg: { color: '#ffffff' },
     items: [
@@ -309,6 +311,7 @@ function addMenu(anchor) {
     ['content', 'Titel, Text, Aufzählung, Bild'],
     ['image', 'Ein Bild bildschirmfüllend (z. B. PowerPoint-Folie)'],
     ['canvas', 'Frei gestaltbar wie in PowerPoint'],
+    ['join', 'Großer QR-Code zum Mitmachen – ideal als erste Folie'],
     null,
     ['choice', 'Multiple Choice mit Balken oder Kreis'],
     ['scale', 'Bewertung von 1 bis 3–10'],
@@ -449,6 +452,7 @@ function renderProps() {
   }
   if (s.type === 'wordcloud') box.append(...field('Wörter pro Person', selectInput(s, 'maxWords', [1, 2, 3, 4, 5].map(n => [n, String(n)]), true)));
   if (s.type === 'open') box.append(...field('Antworten pro Person', selectInput(s, 'maxEntries', [1, 2, 3, 5, 10].map(n => [n, String(n)]), true)));
+  if (s.type === 'join') box.append(h('p', { class: 'hint' }, 'Zeigt groß den QR-Code, die Adresse und den Raumcode deiner Präsentation. Tipp: als erste Folie verwenden.'));
   if (s.type === 'qa') box.append(h('p', { class: 'hint' }, 'Teilnehmende stellen anonym Fragen und können Fragen anderer hochvoten. Du kannst Fragen als beantwortet markieren oder entfernen.'));
 
   if (interactive && s.type !== 'qa') {
@@ -522,6 +526,7 @@ $('#importFiles').setAttribute('accept', IMPORT_ACCEPT);
 // ---------------- Kopfzeile ----------------
 $('#title').addEventListener('input', e => { pres.title = e.target.value; document.title = 'Nr3 – ' + pres.title; changed(); });
 $('#theme').addEventListener('change', e => { pres.theme = e.target.value; changed(true); });
+$('#inviteBtn').addEventListener('click', () => inviteDialog({ code: previewCode, title: pres.title }));
 $('#presentBtn').addEventListener('click', async e => {
   e.preventDefault();
   clearTimeout(saveTimer);
@@ -557,7 +562,7 @@ document.addEventListener('keydown', e => {
     pres = await Store.get(id);
     if (!pres) throw new Error('nicht gefunden');
     await Store.preload(pres);
-    previewCode = (await Store.getLive(id)).code || 'ABCD';
+    previewCode = await Store.ensureRoomCode(id);
     $('#title').value = pres.title;
     $('#theme').value = pres.theme;
     document.title = 'Nr3 – ' + pres.title;

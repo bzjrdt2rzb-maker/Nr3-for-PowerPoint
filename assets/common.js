@@ -3,7 +3,7 @@
 
 // Versionsprüfung: Seite und Programmdateien müssen zusammenpassen (sonst einmal neu laden,
 // z. B. wenn der Browser noch alte Dateien zwischengespeichert hat)
-const APP_VERSION = '2026-12-02a';
+const APP_VERSION = '2026-12-02b';
 (() => {
   const meta = document.querySelector('meta[name="nr3-version"]');
   const pageVersion = meta && meta.content;
@@ -20,6 +20,7 @@ const TYPE_INFO = {
   content: { label: 'Text-Folie', icon: '📝', interactive: false },
   image: { label: 'Bild-Folie', icon: '🖼️', interactive: false },
   canvas: { label: 'PowerPoint-Folie', icon: '🎨', interactive: false },
+  join: { label: 'Einladung (QR-Code)', icon: '📲', interactive: false },
   choice: { label: 'Abstimmung', icon: '📊', interactive: true },
   scale: { label: 'Skala', icon: '🎚️', interactive: true },
   wordcloud: { label: 'Wortwolke', icon: '☁️', interactive: true },
@@ -340,6 +341,19 @@ class SlideView {
       return;
     }
 
+    if (slide.type === 'join') {
+      const url = shortJoinUrl();
+      st.append(h('div', { class: 's-inner s-joinslide' },
+        h('div', { class: 'js-text' },
+          h('div', { class: 's-title' }, slide.title || 'Macht mit!'),
+          h('div', { class: 'js-step' }, '1. Handy-Kamera auf den QR-Code richten'),
+          h('div', { class: 'js-step' }, '2. oder ', h('b', {}, url), ' öffnen'),
+          h('div', { class: 'js-step' }, '3. Code eingeben:'),
+          h('div', { class: 'js-code' }, o.code ? formatCode(o.code) : '…')),
+        h('div', { class: 'js-qr', html: o.code ? qrSvg(joinLink(o.code)) : '' })));
+      return;
+    }
+
     if (slide.type === 'image') {
       if (slide.image) st.append(h('img', { class: 's-full', src: imgSrc(slide.image), alt: slide.title || '' }));
       else st.append(h('div', { class: 's-inner s-cover' }, h('div', { class: 's-title s-placeholder' }, 'Bild hochladen …')));
@@ -492,3 +506,94 @@ function showError(title, details, hint) {
   window.addEventListener('error', e => { if (e.error || e.message) report(e.message, e.error && e.error.stack); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason; report(r && r.message ? r.message : r, r && r.stack); });
 })();
+
+
+// ---------------------------------------------------------------------------
+// Einladen: QR-Code, Link, Raumcode
+// ---------------------------------------------------------------------------
+
+/** QR-Code als PNG-Bild (mit Raumcode darunter) */
+function qrPngBlob(text, caption) {
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount(), cell = Math.max(8, Math.floor(1000 / (n + 8))), margin = cell * 4;
+  const size = n * cell + margin * 2, capH = caption ? Math.round(cell * 9) : 0;
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size + capH;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) x.fillRect(margin + k * cell, margin + r * cell, cell, cell);
+  if (caption) {
+    x.font = `700 ${Math.round(cell * 4.2)}px "Segoe UI", Helvetica, Arial, sans-serif`;
+    x.textAlign = 'center';
+    x.fillText(caption, size / 2, size + capH * 0.45);
+  }
+  return new Promise(res => c.toBlob(b => res(b), 'image/png'));
+}
+
+async function copyText(text, fallbackInput) {
+  try { await navigator.clipboard.writeText(text); toast('Kopiert'); return true; }
+  catch {
+    if (fallbackInput) { fallbackInput.focus(); fallbackInput.select(); try { document.execCommand('copy'); toast('Kopiert'); return true; } catch { /* egal */ } }
+    toast('Bitte Link markieren und kopieren');
+    return false;
+  }
+}
+
+/** Einladungsfenster: QR-Code, Link, Raumcode, Kopieren/Teilen/Speichern */
+function inviteDialog({ code, title, live }) {
+  document.querySelectorAll('.invite-dialog').forEach(d => d.remove());
+  const link = joinLink(code);
+  const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  const close = () => { el.remove(); document.removeEventListener('keydown', onKey, true); };
+  const input = h('input', { type: 'text', readonly: true, value: link, 'aria-label': 'Teilnehmer-Link', onclick: e => e.target.select() });
+  const canShare = !!navigator.share;
+  const share = async () => {
+    try { await navigator.share({ title: 'Mitmachen: ' + (title || 'Präsentation'), text: `Mach mit bei „${title || 'Präsentation'}“ – Code ${code}`, url: link }); }
+    catch (e) { if (e && e.name !== 'AbortError') copyText(link, input); }
+  };
+  const saveQr = async () => {
+    const blob = await qrPngBlob(link, 'Code ' + code);
+    const name = `QR-Code ${(title || 'Nr3').replace(/[\\/:*?"<>|]/g, '')}.png`;
+    const file = typeof File === 'function' ? new File([blob], name, { type: 'image/png' }) : null;
+    // iPad/iPhone: über "Teilen" lässt sich das Bild sichern oder direkt in eine App geben
+    if (file && navigator.canShare && navigator.canShare({ files: [file] }) && /iPad|iPhone|Macintosh.*Mobile|Android/i.test(navigator.userAgent + (navigator.maxTouchPoints > 1 ? ' Mobile' : ''))) {
+      try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    downloadFile(blob, name);
+  };
+  const el = h('div', { class: 'invite-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Teilnehmer einladen' },
+    h('div', { class: 'card invite-box' },
+      h('button', { class: 'btn ghost small invite-x', onclick: close, 'aria-label': 'Schließen' }, '✕'),
+      h('h2', {}, '📲 Teilnehmer einladen'),
+      title ? h('p', { class: 'hint' }, title) : null,
+      h('div', { class: 'invite-qr', html: qrSvg(link) }),
+      h('div', { class: 'invite-code' }, 'Raumcode ', h('b', {}, code)),
+      input,
+      h('div', { class: 'invite-actions' },
+        h('button', { class: 'btn primary', onclick: () => copyText(link, input) }, '🔗 Link kopieren'),
+        canShare ? h('button', { class: 'btn', onclick: share }, '📤 Teilen') : null,
+        h('button', { class: 'btn', onclick: saveQr }, '⬇ QR-Code als Bild')),
+      h('p', { class: 'hint invite-note' }, live
+        ? 'Der Raum ist offen – wer den QR-Code scannt, ist sofort dabei.'
+        : 'Du kannst Link und QR-Code schon jetzt verschicken oder in deine eigene PowerPoint einfügen. Mitmachen geht, sobald du auf „▶ Präsentieren“ klickst – der Code bleibt gleich.')));
+  el.addEventListener('click', e => { if (e.target === el) close(); });
+  document.addEventListener('keydown', onKey, true);
+  document.body.append(el);
+  const first = el.querySelector('.invite-actions .btn');
+  if (first) first.focus({ preventScroll: true });
+  return el;
+}
+
+/** Datei herunterladen (unabhängig von live.js) */
+function downloadFile(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}

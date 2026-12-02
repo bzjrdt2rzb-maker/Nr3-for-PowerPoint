@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02a">
+<meta name="nr3-version" content="2026-12-02b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Studio</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02a">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02b">
 <style>
   header.top { display: flex; align-items: center; gap: 16px; padding: 18px 28px; border-bottom: 1px solid var(--border); background: var(--surface); }
   header.top .logo { font-weight: 800; font-size: 20px; letter-spacing: -.02em; }
@@ -64,13 +64,14 @@
     <p class="hint">Alles läuft in deinem Browser. Teilnehmende verbinden sich direkt mit dem Präsentations-Fenster; ein öffentlicher Vermittlungsdienst (PeerJS) hilft nur beim Verbindungsaufbau.</p>
   </div>
 </main>
-<script src="assets/common.js?v=2026-12-02a"></script>
-<script src="assets/canvas.js?v=2026-12-02a"></script>
-<script src="assets/store.js?v=2026-12-02a"></script>
-<script src="vendor/fflate.min.js?v=2026-12-02a"></script>
-<script src="assets/pptx.js?v=2026-12-02a"></script>
-<script src="assets/import.js?v=2026-12-02a"></script>
-<script src="assets/live.js?v=2026-12-02a"></script>
+<script src="vendor/qrcode.js?v=2026-12-02b"></script>
+<script src="assets/common.js?v=2026-12-02b"></script>
+<script src="assets/canvas.js?v=2026-12-02b"></script>
+<script src="assets/store.js?v=2026-12-02b"></script>
+<script src="vendor/fflate.min.js?v=2026-12-02b"></script>
+<script src="assets/pptx.js?v=2026-12-02b"></script>
+<script src="assets/import.js?v=2026-12-02b"></script>
+<script src="assets/live.js?v=2026-12-02b"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -99,6 +100,7 @@ async function load() {
       h('div', { class: 'meta' }, 'Geändert: ' + ago(p.updatedAt)),
       h('div', { class: 'actions' },
         h('a', { class: 'btn primary small', href: 'present.html?id=' + p.id }, '▶ Präsentieren'),
+        h('button', { class: 'btn small', title: 'QR-Code und Link zum Mitmachen', onclick: () => invite(p) }, '📲 Einladen'),
         h('a', { class: 'btn small', href: 'editor.html?id=' + p.id }, 'Bearbeiten'),
         h('button', { class: 'btn small', onclick: () => csv(p) }, 'Ergebnisse (CSV)'),
         h('button', { class: 'btn small ghost', title: 'Als Datei speichern (Sicherung / anderer Rechner)', onclick: () => backup(p) }, 'Datei sichern'),
@@ -106,6 +108,11 @@ async function load() {
         h('button', { class: 'btn small ghost danger', title: 'Löschen', onclick: () => remove(p) }, 'Löschen'))));
   }
   list.append(h('button', { class: 'card new', style: { minHeight: '74px' }, onclick: () => $('nr3File').click(), title: 'Eine mit „Datei sichern“ gespeicherte Präsentation öffnen' }, '📂 Gesicherte Datei (.nr3) öffnen'));
+}
+
+async function invite(p) {
+  try { inviteDialog({ code: await Store.ensureRoomCode(p.id), title: p.title }); }
+  catch (e) { showError('Einladung nicht möglich', describeError(e)); }
 }
 
 async function create() {
