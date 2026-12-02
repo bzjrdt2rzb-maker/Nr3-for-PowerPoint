@@ -2,12 +2,12 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02f">
+<meta name="nr3-version" content="2026-12-02g">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14161c">
 <title>Nr3 – Moderator</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02f">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02g">
 <style>
   html, body { min-height: 100%; }
   body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; touch-action: manipulation; }
@@ -91,11 +91,11 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02f"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02f"></script>
-<script src="assets/common.js?v=2026-12-02f"></script>
-<script src="assets/canvas.js?v=2026-12-02f"></script>
-<script src="assets/store.js?v=2026-12-02f"></script>
+<script src="vendor/qrcode.js?v=2026-12-02g"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02g"></script>
+<script src="assets/common.js?v=2026-12-02g"></script>
+<script src="assets/canvas.js?v=2026-12-02g"></script>
+<script src="assets/store.js?v=2026-12-02g"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -203,7 +203,7 @@ function render() {
   // aktuelle & nächste Folie
   if (isLocal && pres) {
     const s = pres.slides[st.slideIndex];
-    curView.render({ slide: s, theme: pres.theme, design: designOf(pres), results: st.results, code: st.code, locked: sv ? sv.locked : st.locked, audience: st.audience, hideResults: false });
+    curView.render({ slide: s, theme: pres.theme, design: designOf(pres), results: st.results, board: st.board, code: st.code, locked: sv ? sv.locked : st.locked, audience: st.audience, hideResults: false });
     const n = pres.slides[st.slideIndex + 1];
     if (n) { $('nextStage').style.display = ''; nextView.render({ slide: n, theme: pres.theme, design: designOf(pres), results: null, code: st.code, hideResults: false }); }
     else { $('nextStage').style.display = 'none'; }
@@ -222,10 +222,17 @@ function render() {
   notes.classList.toggle('empty', !(cur && cur.notes));
 
   // Ergebnisse
-  $('resWrap').style.display = interactive ? '' : 'none';
+  const isBoard = cur && cur.type === 'leaderboard';
+  $('resWrap').style.display = interactive || isBoard ? '' : 'none';
   $('resBadge').innerHTML = '';
   if (hiddenOnScreen) $('resBadge').append(h('span', { class: 'badge' }, '🙈 auf der Leinwand noch verborgen – nur du siehst sie'));
   if (interactive) renderResults($('results'), cur, st.results);
+  if (isBoard) {
+    const b = $('results');
+    b.innerHTML = '';
+    if (!st.board || !st.board.length) b.append(h('p', { class: 'hint' }, 'Noch keine Quiz-Punkte.'));
+    else st.board.forEach(e => b.append(h('div', { class: 'entry' }, h('span', { class: 'v' }, e.rank + '.'), h('span', { class: 'txt' }, e.name), h('b', { style: { marginLeft: 'auto' } }, e.points.toLocaleString('de-DE')))));
+  }
 
   // Knöpfe
   const a = $('actions');
@@ -235,6 +242,9 @@ function render() {
   if (sv) {
     a.append(btn(sv.released ? '🙈 Ergebnisse verbergen' : '🏁 Ergebnisse zeigen', 'release', sv.released));
     a.append(btn(sv.locked ? '🔓 Umfrage öffnen' : '🔒 Umfrage schließen', 'surveyLock', sv.locked));
+  } else if (cur && cur.type === 'quiz') {
+    if (st.results && st.results.state === 'running') a.append(btn('⏭ Auflösen', 'quizEnd'));
+    else a.append(btn('↺ Quiz neu starten', 'quizRestart'));
   } else if (interactive) {
     if (cur.hideResults) a.append(btn(st.revealed ? '🙈 Ergebnisse verbergen' : '👁 Ergebnisse zeigen', 'reveal', st.revealed));
     a.append(btn(st.locked ? '🔓 Abstimmung öffnen' : '🔒 Abstimmung schließen', 'lock', st.locked));
@@ -255,6 +265,14 @@ function renderResults(box, cur, r) {
   box.innerHTML = '';
   if (!r) { box.append(h('p', { class: 'hint' }, 'Noch keine Antworten.')); return; }
   const sum = a => a.reduce((x, y) => x + y, 0);
+  if (r.type === 'quiz') {
+    const done = r.state === 'done';
+    box.append(h('p', { class: 'hint', style: { margin: '0 0 6px' } }, (done ? '⏱ Zeit um · ' : r.state === 'running' ? `⏱ läuft noch ca. ${Math.ceil(r.remaining / 1000)} s · ` : '') + plural(r.voters, 'Antwort', 'Antworten')));
+    (cur.options || []).forEach((l, i) => box.append(h('div', { class: 'rrow' },
+      h('div', { class: 'top' }, h('span', {}, (i === cur.correct ? '✅ ' : '') + l), h('b', {}, `${r.counts[i]} · ${pct(r.counts[i], r.voters)} %`)),
+      h('div', { class: 'track' }, h('div', { class: 'fill', style: { width: pct(r.counts[i], r.voters) + '%', background: i === cur.correct ? 'var(--ok)' : '' } })))));
+    return;
+  }
   if (r.type === 'choice' || r.type === 'scale') {
     const labels = r.type === 'choice' ? (cur.options || r.counts.map((_, i) => 'Option ' + (i + 1))) : r.counts.map((_, i) => String(i + 1));
     const total = r.type === 'choice' ? sum(r.counts) : r.voters;

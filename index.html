@@ -2,12 +2,12 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02f">
+<meta name="nr3-version" content="2026-12-02g">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#3b5bdb">
 <title>Mitmachen</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02f">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02g">
 <style>
   body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
   header { padding: 14px 18px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -36,6 +36,25 @@
   .fail-tips li { margin: 6px 0; }
   .fail-log { margin-top: 18px; font-size: 13px; color: var(--muted); }
   .fail-log pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); padding: 10px; border-radius: 8px; font-size: 11px; max-height: 40vh; overflow: auto; }
+  .quiz-timer { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .quiz-sec { font-weight: 800; font-size: 20px; color: var(--accent); min-width: 48px; font-variant-numeric: tabular-nums; }
+  .quiz-bar { flex: 1; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+  .quiz-bar i { display: block; height: 100%; background: var(--accent); transition: width .2s linear; }
+  .quiz-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .quiz-tile { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px; min-height: 96px; padding: 14px; border: 0; border-radius: 14px; color: #fff; font-size: 17px; font-weight: 700; text-align: left; cursor: pointer; overflow-wrap: anywhere; box-shadow: 0 3px 0 rgba(0,0,0,.18); }
+  .quiz-tile span:first-child { font-size: 22px; opacity: .85; }
+  .quiz-tile:active, .quiz-tile.sel { transform: scale(.97); }
+  .quiz-result { text-align: center; border-radius: 16px; padding: 22px 16px; margin: 8px 0 14px; }
+  .quiz-result.ok { background: rgba(47, 158, 68, .14); }
+  .quiz-result.no { background: rgba(201, 42, 42, .1); }
+  .qr-emoji { font-size: 48px; }
+  .qr-title { font-size: 24px; font-weight: 800; margin: 4px 0; }
+  .qr-points { font-size: 22px; font-weight: 800; color: var(--ok); margin-bottom: 6px; }
+  .score-card { padding: 16px; text-align: center; margin-bottom: 14px; }
+  .score-rank { font-size: 30px; font-weight: 800; color: var(--accent); }
+  .board-row { display: grid; grid-template-columns: 40px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .board-row.me { background: var(--accent-soft); border-radius: 10px; font-weight: 700; }
+  .board-row .b-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .studio-link { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 14px; }
   .big-btn { width: 100%; padding: 15px; font-size: 17px; margin-top: 14px; border-radius: 12px; }
   .opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 15px 16px; margin-bottom: 10px; border-radius: 12px;
@@ -88,8 +107,8 @@
 <footer>Anonym · Nr3 for PowerPoint</footer>
 <div class="reactbar" id="reactbar" hidden role="toolbar" aria-label="Reaktion senden"></div>
 
-<script src="vendor/peerjs.min.js?v=2026-12-02f"></script>
-<script src="assets/common.js?v=2026-12-02f"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02g"></script>
+<script src="assets/common.js?v=2026-12-02g"></script>
 <script>
 'use strict';
 const main = document.getElementById('main');
@@ -249,7 +268,7 @@ function connect() {
       clearTimeout(iceTimer);
       note('Verbunden ✓');
       $('dot').classList.remove('off');
-      c.send({ t: 'hello', pid });
+      c.send({ t: 'hello', pid, name: myName() || undefined });
     });
     c.on('data', onMessage);
     c.on('close', () => { if (peer === p && opened) { note('Verbindung beendet'); $('dot').classList.add('off'); retry(); } });
@@ -304,7 +323,11 @@ function sendReaction(e, btn) {
 
 function onMessage(msg) {
   if (!msg || typeof msg !== 'object') return;
-  if (msg.t === 'state') { state = msg; render(); updateReactbar(); }
+  if (msg.t === 'state') {
+    // Quiz-Countdown an die eigene Uhr anpassen
+    if (msg.quiz) msg.quiz.deadline = Date.now() + msg.quiz.remaining;
+    state = msg; render(); updateReactbar();
+  }
   else if (msg.t === 'ack') {
     const r = pending.get(msg.id);
     if (!r) return;
@@ -348,11 +371,15 @@ function render() {
   $('pos').textContent = state.slideCount ? `${state.slideIndex + 1}/${state.slideCount}` : '';
   document.title = state.title + ' – Mitmachen';
   applyAccent(state.accent);
-  if (state.survey) { renderSurvey(); return; }
+  // Quiz: einmal nach einem Spitznamen fragen
+  if (state.needsName && !myName() && !nameSkipped()) { renderNameEntry(); return; }
+  const live = s && (s.type === 'quiz' || s.type === 'leaderboard');
+  if (state.survey && !live) { renderSurvey(); return; }
   activeSlideId = null; afterAnswer = null;
+  if (s && s.type === 'leaderboard') { renderLeaderboard(); return; }
 
   // Eingabebereich nur neu aufbauen, wenn sich Folie/Status ändert – sonst gehen Eingaben verloren
-  const key = JSON.stringify([s, state.locked, s && s.type !== 'qa' ? state.me : null]);
+  const key = JSON.stringify([s, state.locked, s && s.type !== 'qa' ? state.me : null, state.quiz ? state.quiz.state : null, s && s.type === 'quiz' ? state.score : null]);
   if (key !== renderedKey) {
     renderedKey = key;
     main.innerHTML = '';
@@ -371,8 +398,91 @@ function render() {
   renderResults();
 }
 
+// ---------------- Spitzname (für die Quiz-Rangliste) ----------------
+function myName() { try { return localStorage.getItem('nr3-name') || ''; } catch { return ''; } }
+function nameSkipped() { try { return sessionStorage.getItem('nr3-name-skip') === '1'; } catch { return false; } }
+function renderNameEntry() {
+  if (renderedKey === 'name') return;
+  renderedKey = 'name';
+  main.innerHTML = '';
+  const input = h('input', { type: 'text', maxlength: '24', placeholder: 'z. B. Sonnenschein', autocomplete: 'nickname', enterkeyhint: 'done' });
+  const go = e => {
+    e.preventDefault();
+    const n = input.value.trim().slice(0, 24);
+    if (!n) return;
+    try { localStorage.setItem('nr3-name', n); } catch { /* egal */ }
+    if (conn && conn.open) conn.send({ t: 'name', name: n });
+    renderedKey = null; render();
+  };
+  main.append(h('form', { class: 'codebox center', style: { marginTop: '8vh' }, onsubmit: go },
+    h('div', { class: 'emoji', style: { fontSize: '48px' } }, '🏆'),
+    h('h1', {}, 'Wie sollen wir dich nennen?'),
+    h('p', { class: 'hint' }, 'In dieser Präsentation gibt es ein Quiz. Dein Spitzname erscheint in der Rangliste.'),
+    input,
+    h('button', { class: 'btn primary big-btn', type: 'submit' }, 'Los geht\'s'),
+    h('button', { class: 'btn big-btn', type: 'button', onclick: () => { try { sessionStorage.setItem('nr3-name-skip', '1'); } catch { /* egal */ } renderedKey = null; render(); } }, 'Ohne Namen mitmachen')));
+  setTimeout(() => input.focus(), 50);
+}
+
+// ---------------- Rangliste ----------------
+function renderLeaderboard() {
+  const sc = state.score || {}, board = state.board || [];
+  const key = JSON.stringify(['board', board, sc]);
+  if (key === renderedKey) return;
+  renderedKey = key;
+  main.innerHTML = '';
+  main.append(h('h1', {}, '🥇 ' + (state.slide.title || 'Rangliste')));
+  main.append(h('div', { class: 'card score-card' },
+    sc.rank ? [h('div', { class: 'score-rank' }, 'Platz ' + sc.rank), h('div', { class: 'hint' }, `von ${sc.of} · ${(sc.points || 0).toLocaleString('de-DE')} Punkte`)]
+      : h('div', { class: 'hint' }, 'Du hast noch keine Punkte.'),
+    h('div', { class: 'hint', style: { marginTop: '6px' } }, 'Du spielst als „' + (sc.name || 'Anonym') + '“')));
+  board.forEach(e => main.append(h('div', { class: 'board-row' + (sc.rank === e.rank && sc.name === e.name ? ' me' : '') },
+    h('span', { class: 'b-rank' }, e.rank === 1 ? '🥇' : e.rank === 2 ? '🥈' : e.rank === 3 ? '🥉' : e.rank + '.'),
+    h('span', { class: 'b-name' }, e.name), h('b', {}, e.points.toLocaleString('de-DE')))));
+}
+
 // ---------------- Eingaben je Folientyp ----------------
+const QUIZ_COLORS = ['#3b5bdb', '#f08c00', '#2f9e44', '#e64980', '#7048e8', '#1098ad'];
+let quizTimer = null;
 const INPUTS = {
+  quiz(s, me, locked) {
+    const box = h('div');
+    const q = state.quiz || { state: 'ready' };
+    clearInterval(quizTimer);
+    if (q.state === 'done') {
+      const right = me.answer != null && me.answer === me.correct;
+      box.append(h('div', { class: 'quiz-result ' + (right ? 'ok' : 'no') },
+        h('div', { class: 'qr-emoji' }, right ? '✅' : me.answer == null ? '⏱' : '❌'),
+        h('div', { class: 'qr-title' }, right ? 'Richtig!' : me.answer == null ? 'Keine Antwort' : 'Leider falsch'),
+        right ? h('div', { class: 'qr-points' }, '+' + (me.points || 0).toLocaleString('de-DE') + ' Punkte') : null,
+        h('div', { class: 'hint' }, 'Richtig war: ', h('b', {}, s.options[me.correct] || ''))));
+      const sc = state.score;
+      if (sc) box.append(h('p', { class: 'center hint' }, `Gesamt: ${(sc.points || 0).toLocaleString('de-DE')} Punkte` + (sc.rank ? ` · Platz ${sc.rank} von ${sc.of}` : '')));
+      return box;
+    }
+    if (q.state === 'ready') { box.append(h('div', { class: 'waiting', style: { marginTop: '4vh' } }, h('div', { class: 'emoji' }, '⏳'), 'Gleich geht\'s los …')); return box; }
+    const bar = h('div', { class: 'quiz-bar' }, h('i'));
+    const sec = h('span', { class: 'quiz-sec' });
+    box.append(h('div', { class: 'quiz-timer' }, sec, bar));
+    const tick = () => {
+      const left = Math.max(0, (q.deadline || 0) - Date.now());
+      sec.textContent = Math.ceil(left / 1000) + ' s';
+      bar.firstChild.style.width = (left / (q.dur || 1) * 100) + '%';
+      if (left <= 0) clearInterval(quizTimer);
+    };
+    tick();
+    quizTimer = setInterval(tick, 200);
+    if (me.answer != null) {
+      box.append(h('div', { class: 'quiz-tile sel', style: { background: QUIZ_COLORS[me.answer % 6] } }, h('span', {}, QUIZ_SHAPES[me.answer % 6]), h('span', {}, s.options[me.answer])));
+      box.append(h('div', { class: 'done' }, '✅', h('span', {}, 'Antwort gesendet – warte auf die Auflösung.')));
+      return box;
+    }
+    const grid = h('div', { class: 'quiz-grid' });
+    s.options.forEach((o, i) => grid.append(h('button', { class: 'quiz-tile', style: { background: QUIZ_COLORS[i % 6] }, onclick: e => { e.currentTarget.classList.add('sel'); respond({ value: i }); } },
+      h('span', {}, QUIZ_SHAPES[i % 6]), h('span', {}, o))));
+    box.append(grid);
+    return box;
+  },
   choice(s, me, locked) {
     const box = h('div');
     const already = (me.selected || []).length > 0;
@@ -527,6 +637,13 @@ function renderResultsInto(box, s, r, me, opts = {}) {
   }
   if (!r) return;
   if (opts.heading !== false) box.append(h('h2', {}, 'Ergebnisse'));
+  if (r.type === 'quiz') {
+    s.options.forEach((l, i) => box.append(h('div', { class: 'rbar' },
+      h('div', { class: 'top' }, h('span', {}, (i === r.correct ? '✅ ' : '') + l), h('b', {}, r.counts[i])),
+      h('div', { class: 'track' }, h('div', { class: 'fill', style: { width: pct(r.counts[i], r.voters) + '%', background: i === r.correct ? 'var(--ok)' : '' } })))));
+    box.append(h('p', { class: 'hint' }, plural(r.voters, 'Antwort', 'Antworten')));
+    return;
+  }
   if (r.type === 'choice' || r.type === 'scale') {
     const labels = r.type === 'choice' ? s.options : r.counts.map((_, i) => String(i + 1));
     const total = r.type === 'choice' ? r.counts.reduce((a, b) => a + b, 0) : r.voters;

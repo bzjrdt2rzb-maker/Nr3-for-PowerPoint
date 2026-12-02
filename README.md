@@ -56,9 +56,17 @@ und auch die Handys des Publikums übernehmen die Akzentfarbe.
 | ☁️ Wortwolke | Begriffe sammeln, häufige Wörter werden größer |
 | 💬 Freitext | Antworten als Pinnwand |
 | 🙋 Fragen (Q&A) | Publikum stellt anonym Fragen und stimmt für die wichtigsten ab |
+| 🏆 Quiz-Frage | Countdown, richtige Antwort, Punkte (500–1000, je schneller desto mehr) |
+| 🥇 Rangliste | Top 10 aller Quiz-Punkte mit Spitznamen; jede Person sieht ihren Platz auf dem Handy |
 
 Außerdem: Ergebnisse verbergen bis zum Aufdecken (Quiz), Abstimmung schließen, Beiträge moderieren,
 Notizen, 4 Designs, Tastenkürzel (`?` im Präsentationsmodus).
+
+## Ergebnisbericht
+
+**📄 Ergebnisse** (Übersicht) bzw. **📄 Bericht** (Präsentation) öffnet einen Bericht mit allen Fragen: Diagramm wie
+auf der Leinwand, Zahlen als Tabelle, alle Freitexte und Fragen, Quiz-Rangliste. **Drucken / als PDF speichern**
+(auch auf iPad/iPhone über das Teilen-Menü) oder **CSV** für Excel.
 
 ## Moderator-Ansicht & Emoji-Reaktionen
 

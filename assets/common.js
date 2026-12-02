@@ -3,7 +3,7 @@
 
 // Versionsprüfung: Seite und Programmdateien müssen zusammenpassen (sonst einmal neu laden,
 // z. B. wenn der Browser noch alte Dateien zwischengespeichert hat)
-const APP_VERSION = '2026-12-02f';
+const APP_VERSION = '2026-12-02g';
 (() => {
   const meta = document.querySelector('meta[name="nr3-version"]');
   const pageVersion = meta && meta.content;
@@ -26,6 +26,8 @@ const TYPE_INFO = {
   wordcloud: { label: 'Wortwolke', icon: '☁️', interactive: true },
   open: { label: 'Freitext', icon: '💬', interactive: true },
   qa: { label: 'Fragen (Q&A)', icon: '🙋', interactive: true },
+  quiz: { label: 'Quiz-Frage', icon: '🏆', interactive: true },
+  leaderboard: { label: 'Rangliste', icon: '🥇', interactive: false },
 };
 
 // Raum-Verbindung (PeerJS): gleicher Präfix für Moderator und Teilnehmende
@@ -275,6 +277,64 @@ function qaRenderer(slide, ctx) {
   };
 }
 
+const QUIZ_SHAPES = ['▲', '◆', '●', '■', '★', '⬟'];
+
+/** Quiz: Antwort-Kacheln, Countdown, nach Ablauf Verteilung und richtige Antwort */
+function quizRenderer(slide) {
+  const timer = h('div', { class: 'q-timer' }, h('span', { class: 'q-sec' }), h('span', { class: 'q-cnt' }));
+  const ring = h('div', { class: 'q-bar' }, h('i'));
+  const tiles = slide.options.map((o, i) => {
+    const count = h('span', { class: 'q-count' });
+    const fill = h('i', { class: 'q-fill' });
+    const el = h('div', { class: 'q-tile', style: { '--col': col(i) } }, h('span', { class: 'q-shape' }, QUIZ_SHAPES[i % QUIZ_SHAPES.length]), h('span', { class: 'q-label' }, o), count, fill);
+    return { el, count, fill };
+  });
+  const el = h('div', { class: 'r-quiz' + (slide.options.length > 4 ? ' many' : '') }, h('div', { class: 'q-head' }, timer, ring), h('div', { class: 'q-grid' }, tiles.map(t => t.el)));
+  let deadline = 0, dur = 1, iv = null;
+  const tick = () => {
+    if (!el.isConnected && iv) { clearInterval(iv); iv = null; return; }
+    const left = Math.max(0, deadline - Date.now());
+    timer.firstChild.textContent = Math.ceil(left / 1000) + ' s';
+    ring.firstChild.style.width = (left / dur * 100) + '%';
+  };
+  return {
+    el,
+    update(r) {
+      dur = r.dur || 1;
+      timer.lastChild.textContent = plural(r.voters, 'Antwort', 'Antworten');
+      el.classList.toggle('done', r.state === 'done');
+      if (r.state === 'running') {
+        deadline = Date.now() + r.remaining;
+        if (!iv) iv = setInterval(tick, 200);
+        tick();
+      } else {
+        if (iv) { clearInterval(iv); iv = null; }
+        timer.firstChild.textContent = r.state === 'done' ? '⏱ Zeit um' : Math.round(dur / 1000) + ' s';
+        ring.firstChild.style.width = r.state === 'done' ? '0%' : '100%';
+      }
+      const max = Math.max(1, ...r.counts);
+      tiles.forEach((t, i) => {
+        const done = r.state === 'done';
+        t.count.textContent = done ? String(r.counts[i]) : '';
+        t.fill.style.width = done ? (r.counts[i] / max * 100) + '%' : '0';
+        t.el.classList.toggle('right', done && i === r.correct);
+        t.el.classList.toggle('wrong', done && i !== r.correct);
+      });
+    },
+  };
+}
+
+/** Rangliste (Top 10) */
+function renderBoard(box, board) {
+  box.innerHTML = '';
+  if (!board || !board.length) { box.append(h('div', { class: 'r-empty' }, h('div', { class: 'big' }, '🏆'), 'Noch keine Punkte – erst nach einer Quiz-Frage')); return; }
+  const max = Math.max(1, board[0].points);
+  const medal = r => (r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r + '.');
+  box.append(h('div', { class: 'r-board' }, board.map((e, i) => h('div', { class: 'b-row' + (e.rank <= 3 ? ' top' : ''), style: { '--col': col(i), animationDelay: (i * 70) + 'ms' } },
+    h('span', { class: 'b-rank' }, medal(e.rank)), h('span', { class: 'b-name' }, e.name),
+    h('span', { class: 'b-bar' }, h('i', { style: { width: (e.points / max * 100) + '%' } })), h('span', { class: 'b-pts' }, e.points.toLocaleString('de-DE'))))));
+}
+
 function emptyHint(slide, voters) {
   const msgs = {
     choice: 'Noch keine Stimmen',
@@ -287,6 +347,7 @@ function emptyHint(slide, voters) {
 }
 
 function hasData(slide, r) {
+  if (slide.type === 'quiz') return !!r;
   if (!r) return false;
   if (slide.type === 'wordcloud') return r.words.length > 0;
   if (slide.type === 'open') return r.entries.length > 0;
@@ -294,7 +355,7 @@ function hasData(slide, r) {
   return r.voters > 0;
 }
 
-const RENDERERS = { choice: choiceRenderer, scale: scaleRenderer, wordcloud: cloudRenderer, open: wallRenderer, qa: qaRenderer };
+const RENDERERS = { choice: choiceRenderer, scale: scaleRenderer, wordcloud: cloudRenderer, open: wallRenderer, qa: qaRenderer, quiz: quizRenderer };
 
 // ---------------------------------------------------------------------------
 // SlideView: rendert eine Folie in ein .stage-Element und aktualisiert Ergebnisse
@@ -329,6 +390,10 @@ class SlideView {
       this.build(o);
     }
     if (info.interactive) this.updateResults(o);
+    if (slide.type === 'leaderboard' && this.boardBox) {
+      const bk = JSON.stringify(o.board || null);
+      if (bk !== this.boardKey) { this.boardKey = bk; renderBoard(this.boardBox, o.board); }
+    }
     if (this.meta) {
       this.meta.innerHTML = '';
       if (info.interactive) {
@@ -365,6 +430,8 @@ class SlideView {
     st.classList.toggle('interactive', info.interactive && o.showJoin !== false);
     this.renderer = null;
     this.resultBox = null;
+    this.boardBox = null;
+    this.boardKey = null;
     this.meta = null;
 
     if (slide.type === 'canvas') {
@@ -372,7 +439,7 @@ class SlideView {
       return;
     }
 
-    if (o.design && typeof Canvas !== 'undefined' && (info.interactive || slide.type === 'join' || slide.type === 'content')) {
+    if (o.design && typeof Canvas !== 'undefined' && (info.interactive || ['join', 'content', 'leaderboard'].includes(slide.type))) {
       this.buildDesigned(o, o.design);
       return;
     }
@@ -390,6 +457,13 @@ class SlideView {
 
     const inner = h('div', { class: 's-inner' });
     st.append(inner);
+
+    if (slide.type === 'leaderboard') {
+      inner.append(h('div', { class: 's-title' }, slide.title || 'Rangliste'));
+      this.boardBox = h('div', { class: 's-body' });
+      inner.append(this.boardBox);
+      return;
+    }
 
     if (slide.type === 'content') {
       const hasText = !!(slide.text || '').trim();
@@ -440,7 +514,7 @@ class SlideView {
       Object.assign(join.style, { right: (100 - T.x - T.w) + '%', top: `calc(${T.y + T.h / 2}% - ${q / 2 + 0.6}cqw)` });
       titleW = Math.max(T.w * 0.4, T.w - q - 19);
     }
-    const title = h('div', { class: 'd-title' + (slide.title ? '' : ' s-placeholder') }, h('div', {}, slide.title || (info.interactive ? 'Deine Frage …' : slide.type === 'join' ? 'Macht mit!' : 'Titel')));
+    const title = h('div', { class: 'd-title' + (slide.title ? '' : ' s-placeholder') }, h('div', {}, slide.title || (info.interactive ? 'Deine Frage …' : slide.type === 'join' ? 'Macht mit!' : slide.type === 'leaderboard' ? 'Rangliste' : 'Titel')));
     place(title, Object.assign({}, T, { w: titleW }));
     Object.assign(title.style, {
       fontSize: T.size + 'cqw', fontWeight: T.bold ? '700' : '400', fontStyle: T.italic ? 'italic' : '',
@@ -463,6 +537,7 @@ class SlideView {
       body.append(txt, h('div', { class: 'js-qr', html: o.code ? qrSvg(joinLink(o.code)) : '' }));
       return;
     }
+    if (slide.type === 'leaderboard') { this.boardBox = body; return; }
     if (slide.type === 'content') {
       const text = h('div', { class: 's-text', html: textToHtml(slide.text) });
       if (slide.image) body.append(h('div', { class: 's-split' }, text, h('img', { src: imgSrc(slide.image), alt: '' })));
@@ -528,6 +603,9 @@ function appBase() { return new URL('.', location.href).href; }
 function joinLink(code) { return appBase() + '?r=' + encodeURIComponent(code); }
 function shortJoinUrl() { return appBase().replace(/^https?:\/\//, '').replace(/\/$/, ''); }
 
+/** Beispiel-Rangliste für die Vorschau im Editor */
+const DEMO_BOARD = [['Sonnenschein', 4720], ['Kaffeejunkie', 4310], ['Team Nord', 3980], ['Mia', 3105], ['Anonym 482', 2600]].map(([name, points], i) => ({ name, points, rank: i + 1 }));
+
 /** Beispiel-Ergebnisse für die Vorschau im Editor */
 function demoResults(slide) {
   const rnd = (i, m) => ((i * 7919 + 13) % m) + 1;
@@ -536,6 +614,7 @@ function demoResults(slide) {
     case 'scale': { const counts = Array.from({ length: slide.max }, (_, i) => rnd(i + 1, 9)); const n = counts.reduce((a, b) => a + b, 0); return { type: 'scale', counts, voters: n, average: counts.reduce((a, c, i) => a + c * (i + 1), 0) / n }; }
     case 'wordcloud': return { type: 'wordcloud', voters: 12, words: ['Austausch', 'Ideen', 'Klarheit', 'Kaffee', 'Ergebnisse', 'Spaß', 'Neues lernen', 'Feedback', 'Motivation', 'Teamgeist'].map((w, i) => ({ word: w, count: Math.max(1, 9 - i) })) };
     case 'open': return { type: 'open', voters: 3, entries: [{ id: 'a', text: 'Mehr Zeit für Fragen wäre super.' }, { id: 'b', text: 'Die Beispiele aus der Praxis haben sehr geholfen!' }, { id: 'c', text: 'Gerne die Folien danach teilen.' }] };
+    case 'quiz': { const counts = slide.options.map((_, i) => (i === slide.correct ? 9 : rnd(i + 2, 4))); return { type: 'quiz', counts, voters: counts.reduce((a, b) => a + b, 0), state: 'done', remaining: 0, dur: slide.time * 1000, correct: slide.correct }; }
     case 'qa': return { type: 'qa', voters: 2, questions: [{ id: 'a', text: 'Wann geht es mit Phase 2 los?', votes: 7, answered: false }, { id: 'b', text: 'Wer ist unser Ansprechpartner?', votes: 3, answered: false }] };
   }
   return null;

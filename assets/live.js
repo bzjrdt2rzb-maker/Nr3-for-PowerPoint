@@ -29,6 +29,45 @@ function responsesFor(live, slide) {
 
 const normWord = w => w.trim().replace(/\s+/g, ' ').replace(/^[^\p{L}\p{N}#+]+|[^\p{L}\p{N}#+]+$/gu, '').slice(0, MAX_WORD);
 
+// ---------------------------------------------------------------------------
+// Quiz: Zeit, Punkte, Rangliste
+// ---------------------------------------------------------------------------
+const QUIZ_MAX = 1000;
+function quizTiming(live, slide) {
+  const q = (live.quiz || {})[slide.id];
+  const dur = slide.time * 1000;
+  if (!q) return { state: 'ready', remaining: dur, dur };
+  const remaining = Math.max(0, q.start + q.dur - Date.now());
+  const done = q.done || remaining <= 0;
+  return { state: done ? 'done' : 'running', remaining: done ? 0 : remaining, dur: q.dur };
+}
+/** Richtig = 500–1000 Punkte, je schneller desto mehr */
+function quizPoints(slide, a, dur) {
+  return a && a.a === slide.correct ? Math.round(QUIZ_MAX * (1 - Math.min(1, Math.max(0, a.t) / dur) / 2)) : 0;
+}
+const cleanName = n => str(n, 24).replace(/[\u0000-\u001f<>"]/g, '').replace(/\s+/g, ' ').trim();
+function displayName(live, pid) {
+  const n = (live.names || {})[pid];
+  if (n) return n;
+  let h = 0;
+  for (const ch of pid) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return 'Anonym ' + (100 + (h % 900));
+}
+/** Punkte aller beendeten Quiz-Fragen; Plätze mit Gleichstand */
+function leaderboard(pres, live) {
+  const scores = {};
+  for (const s of pres.slides) {
+    if (s.type !== 'quiz') continue;
+    const tm = quizTiming(live, s);
+    if (tm.state !== 'done') continue;
+    for (const [pid, v] of Object.entries(responsesFor(live, s).byPid)) scores[pid] = (scores[pid] || 0) + quizPoints(s, v, tm.dur);
+  }
+  const list = Object.entries(scores).map(([pid, points]) => ({ pid, points, name: displayName(live, pid) })).sort((a, b) => b.points - a.points);
+  let rank = 0, prev = null;
+  list.forEach((e, i) => { if (e.points !== prev) { rank = i + 1; prev = e.points; } e.rank = rank; });
+  return list;
+}
+
 function aggregate(live, slide) {
   if (!slide || !INTERACTIVE.includes(slide.type)) return null;
   const r = responsesFor(live, slide);
@@ -66,6 +105,13 @@ function aggregate(live, slide) {
     }
     case 'open':
       return { type: 'open', entries: r.entries.slice(-200).map(e => ({ id: e.id, text: e.text, ts: e.ts })), voters: new Set(r.entries.map(e => e.pid)).size, total: r.entries.length };
+    case 'quiz': {
+      const tm = quizTiming(live, slide);
+      const counts = slide.options.map(() => 0);
+      let voters = 0;
+      for (const v of Object.values(r.byPid)) if (v && v.a >= 0 && v.a < counts.length) { counts[v.a]++; voters++; }
+      return { type: 'quiz', counts, voters, state: tm.state, remaining: tm.remaining, dur: tm.dur, correct: tm.state === 'done' ? slide.correct : null };
+    }
     case 'qa': {
       const questions = r.questions
         .map(q => ({ id: q.id, text: q.text, votes: q.votes.length, answered: !!q.answered, ts: q.ts }))
@@ -85,6 +131,12 @@ function myState(live, slide, pid) {
     case 'wordcloud': return { words: r.byPid[pid] || [] };
     case 'open': return { count: r.entries.filter(e => e.pid === pid).length };
     case 'qa': return { voted: r.questions.filter(q => q.votes.includes(pid)).map(q => q.id), mine: r.questions.filter(q => q.pid === pid).map(q => q.id) };
+    case 'quiz': {
+      const tm = quizTiming(live, slide);
+      const v = r.byPid[pid];
+      const done = tm.state === 'done';
+      return { answer: v ? v.a : null, correct: done ? slide.correct : null, points: done && v ? quizPoints(slide, v, tm.dur) : null };
+    }
   }
   return null;
 }
@@ -96,13 +148,14 @@ function publicSlide(slide) {
   if (slide.type === 'scale') { s.max = slide.max; s.minLabel = slide.minLabel; s.maxLabel = slide.maxLabel; }
   if (slide.type === 'wordcloud') s.maxWords = slide.maxWords;
   if (slide.type === 'open') s.maxEntries = slide.maxEntries;
+  if (slide.type === 'quiz') { s.options = slide.options; s.time = slide.time; }
   return s;
 }
 
 function handleResponse(pres, live, slide, pid, body) {
-  if (pres.surveyMode) {
+  if (pres.surveyMode && !(slide && slide.type === 'quiz' && slide.id === body.slideId)) {
     // Umfrage-Modus: alle Fragen gleichzeitig beantwortbar, unabhängig von der aktuellen Folie
-    slide = pres.slides.find(x => x.id === body.slideId && INTERACTIVE.includes(x.type));
+    slide = pres.slides.find(x => x.id === body.slideId && INTERACTIVE.includes(x.type) && x.type !== 'quiz');
     if (!slide) return 'Diese Frage gibt es nicht mehr.';
     if (live.surveyLocked) return 'Die Umfrage ist geschlossen.';
   }
@@ -116,6 +169,16 @@ function handleResponse(pres, live, slide, pid, body) {
       sel = [...new Set(sel.map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < slide.options.length))];
       if (!slide.multiple) sel = sel.slice(0, 1);
       if (sel.length) r.byPid[pid] = sel; else delete r.byPid[pid];
+      return null;
+    }
+    case 'quiz': {
+      const tm = quizTiming(live, slide);
+      if (tm.state === 'ready') return 'Das Quiz startet gleich.';
+      if (tm.state === 'done') return 'Die Zeit ist abgelaufen.';
+      if (r.byPid[pid]) return 'Du hast schon geantwortet.';
+      const a = parseInt(body.value, 10);
+      if (!(a >= 0 && a < slide.options.length)) return 'Ungültige Antwort.';
+      r.byPid[pid] = { a, t: Date.now() - live.quiz[slide.id].start };
       return null;
     }
     case 'scale': {
@@ -180,8 +243,23 @@ class LiveRoom {
     this.onRemoteUi = null;     // (aktion) => Schwarzbild/QR auf der Leinwand umschalten
     this.onRemoteState = null;  // (zustand) => z. B. an die Moderator-Ansicht im gleichen Browser
     if (!this.live.remoteKey) { this.live.remoteKey = randomId(16); Store.saveLive(this.live); }
+    this.live.quiz = this.live.quiz || {};
+    this.live.names = this.live.names || {};
     this.clamp();
+    this.syncQuiz();
   }
+
+  hasQuiz() { return this.pres.slides.some(s => s.type === 'quiz'); }
+  /** Quiz auf der aktuellen Folie starten (beim ersten Zeigen) und das Ende der Zeit planen */
+  syncQuiz() {
+    clearTimeout(this.quizTimer);
+    const s = this.slide();
+    if (!s || s.type !== 'quiz') return;
+    if (!this.live.quiz[s.id]) this.live.quiz[s.id] = { start: Date.now(), dur: s.time * 1000 };
+    const tm = quizTiming(this.live, s);
+    if (tm.state === 'running') this.quizTimer = setTimeout(() => this.changed(), tm.remaining + 60);
+  }
+  boardTop() { return leaderboard(this.pres, this.live).slice(0, 10).map(e => ({ name: e.name, points: e.points, rank: e.rank })); }
 
   // ----- Zustand -----
   clamp() {
@@ -203,12 +281,13 @@ class LiveRoom {
       results: aggregate(this.live, slide),
       audience: this.audience(),
       status: this.status, statusText: this.statusText, failedJoins: this.failedJoins,
+      board: slide && slide.type === 'leaderboard' ? this.boardTop() : null,
       survey: this.pres.surveyMode ? { released: !!this.live.released, locked: !!this.live.surveyLocked, participants: this.surveyParticipants(), questions: this.questions().length } : null,
     };
   }
 
   // ----- Umfrage-Modus
-  questions() { return this.pres.slides.filter(x => INTERACTIVE.includes(x.type)); }
+  questions() { return this.pres.slides.filter(x => INTERACTIVE.includes(x.type) && x.type !== 'quiz'); }
   surveyParticipants() {
     const pids = new Set();
     for (const q of this.questions()) {
@@ -241,10 +320,15 @@ class LiveRoom {
     return {
       t: 'state', title: this.pres.title, slideIndex: this.live.slideIndex, slideCount: this.pres.slides.length,
       slide: publicSlide(slide), locked: !!(slide && this.live.locked[slide.id]),
-      results: visible && !this.pres.surveyMode ? aggregate(this.live, slide) : null,
+      results: slide && slide.type === 'quiz'
+        ? (quizTiming(this.live, slide).state === 'done' ? aggregate(this.live, slide) : null)
+        : (visible && !this.pres.surveyMode ? aggregate(this.live, slide) : null),
       accent: d ? d.palette.accent : null,
       survey: this.pres.surveyMode ? this.surveyBase() : null,
       reactions: !this.live.reactionsOff,
+      needsName: this.hasQuiz(),
+      quiz: slide && slide.type === 'quiz' ? (() => { const tm = quizTiming(this.live, slide); return { state: tm.state, remaining: tm.remaining, dur: tm.dur, answered: aggregate(this.live, slide).voters }; })() : null,
+      board: slide && slide.type === 'leaderboard' ? this.boardTop() : null,
     };
   }
 
@@ -256,7 +340,8 @@ class LiveRoom {
     const v = this.view();
     return {
       t: 'mod', title: this.pres.title, slideIndex: this.live.slideIndex, slideCount: this.pres.slides.length,
-      cur: slide ? { id: slide.id, type: slide.type, title: slide.title || '', notes: slide.notes || '', hideResults: !!slide.hideResults, options: slide.options, max: slide.max } : null,
+      cur: slide ? { id: slide.id, type: slide.type, title: slide.title || '', notes: slide.notes || '', hideResults: !!slide.hideResults, options: slide.options, max: slide.max, correct: slide.correct } : null,
+      board: v.board,
       next: next ? { type: next.type, title: next.title || '' } : null,
       results: v.results, audience: v.audience, locked: v.locked, revealed: v.revealed, survey: v.survey,
       status: this.status, code: this.live.code, ui: this.ui, reactions: this.reactionCounts, reactionsOff: !!this.live.reactionsOff,
@@ -277,7 +362,7 @@ class LiveRoom {
   remoteCommand(msg) {
     if (!msg || typeof msg.action !== 'string') return;
     if (msg.action === 'black' || msg.action === 'qr') { if (this.onRemoteUi) this.onRemoteUi(msg.action); return; }
-    if (['goto', 'next', 'prev', 'lock', 'reveal', 'release', 'surveyLock', 'reactions', 'answered', 'deleteEntry', 'deleteWord'].includes(msg.action)) {
+    if (['goto', 'next', 'prev', 'lock', 'reveal', 'release', 'surveyLock', 'reactions', 'answered', 'deleteEntry', 'deleteWord', 'quizEnd', 'quizRestart'].includes(msg.action)) {
       this.control(msg.action, msg.params && typeof msg.params === 'object' ? msg.params : {});
     }
   }
@@ -293,7 +378,8 @@ class LiveRoom {
         this.bcTimer = null;
         const base = this.audienceBase();
         const slide = this.slide();
-        for (const [conn, c] of this.conns) if (c.pid) this.send(conn, this.personal(base, slide, c.pid));
+        const lb = this.hasQuiz() ? new Map(leaderboard(this.pres, this.live).map(e => [e.pid, e])) : null;
+        for (const [conn, c] of this.conns) if (c.pid) this.send(conn, this.personal(base, slide, c.pid, lb));
       }, 120);
     }
     this.pushMod();
@@ -302,6 +388,7 @@ class LiveRoom {
   setPresentation(pres) {
     this.pres = pres;
     this.clamp();
+    this.syncQuiz();
     const sm = this.slidesMsg();
     for (const [conn, c] of this.conns) if (c.remote) this.send(conn, sm);
     if (this.onRemoteState) this.onRemoteState(sm);
@@ -320,7 +407,9 @@ class LiveRoom {
       case 'release': live.released = !live.released; live.surveyLocked = live.released; break;
       case 'surveyLock': live.surveyLocked = !live.surveyLocked; break;
       case 'reactions': live.reactionsOff = !live.reactionsOff; break;
-      case 'resetSlide': { const s = find(p.slideId) || slide; if (s) { delete live.responses[s.id]; delete live.locked[s.id]; delete live.reveal[s.id]; } break; }
+      case 'quizEnd': if (slide && slide.type === 'quiz' && live.quiz[slide.id]) live.quiz[slide.id].done = true; break;
+      case 'quizRestart': if (slide && slide.type === 'quiz') { delete live.quiz[slide.id]; delete live.responses[slide.id]; } break;
+      case 'resetSlide': { const s = find(p.slideId) || slide; if (s) { delete live.responses[s.id]; delete live.locked[s.id]; delete live.reveal[s.id]; delete live.quiz[s.id]; } break; }
       case 'deleteEntry': {
         const s = find(p.slideId);
         if (!s) break;
@@ -345,12 +434,18 @@ class LiveRoom {
         break;
       }
     }
+    this.syncQuiz();
     this.changed();
   }
 
-  personal(base, slide, pid) {
+  personal(base, slide, pid, lb) {
     const o = Object.assign({}, base, { me: myState(this.live, slide, pid) });
     if (base.survey) o.surveyMe = this.surveyMe(pid);
+    if (this.hasQuiz()) {
+      if (!lb) lb = new Map(leaderboard(this.pres, this.live).map(e => [e.pid, e]));
+      const e = lb.get(pid);
+      o.score = { points: e ? e.points : 0, rank: e ? e.rank : null, of: lb.size, name: displayName(this.live, pid), named: !!this.live.names[pid] };
+    }
     return o;
   }
 
@@ -424,8 +519,13 @@ class LiveRoom {
       if (!msg || typeof msg !== 'object') return;
       if (msg.t === 'hello' && typeof msg.pid === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(msg.pid)) {
         c.pid = msg.pid;
+        if (typeof msg.name === 'string' && cleanName(msg.name)) this.live.names[c.pid] = cleanName(msg.name);
         this.send(conn, this.personal(this.audienceBase(), this.slide(), c.pid));
         this.onChange(this.view());
+      } else if (msg.t === 'name' && c.pid && typeof msg.name === 'string') {
+        const n = cleanName(msg.name);
+        if (n) this.live.names[c.pid] = n; else delete this.live.names[c.pid];
+        this.changed();
       } else if (msg.t === 'react' && c.pid && !this.live.reactionsOff && REACTIONS.includes(msg.e)) {
         // höchstens ~3 Reaktionen pro Sekunde und Person
         if (now - (c.lastReact || 0) < 300) return;
@@ -478,7 +578,10 @@ function exportCsv(pres, live) {
     if (a.type === 'wordcloud') a.words.forEach(w => rows.push([n, 'Wortwolke', slide.title, w.word, w.count]));
     if (a.type === 'open') responsesFor(live, slide).entries.forEach(e => rows.push([n, 'Freitext', slide.title, e.text, 1]));
     if (a.type === 'qa') a.questions.forEach(q => rows.push([n, 'Fragen', slide.title, q.text + (q.answered ? ' (beantwortet)' : ''), q.votes]));
+    if (a.type === 'quiz') slide.options.forEach((o, i) => rows.push([n, 'Quiz', slide.title, o + (i === slide.correct ? ' (richtig)' : ''), a.counts[i]]));
   });
+  const lb = leaderboard(pres, live);
+  lb.forEach(e => rows.push(['', 'Rangliste', 'Platz ' + e.rank, e.name, e.points]));
   return new Blob(['﻿' + rows.map(r => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
 }
 

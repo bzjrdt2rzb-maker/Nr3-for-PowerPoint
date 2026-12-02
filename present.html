@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02f">
+<meta name="nr3-version" content="2026-12-02g">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Präsentation</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02f">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02g">
 <style>
   html, body { height: 100%; overflow: hidden; background: #000; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -91,6 +91,7 @@
   <span class="aud" id="aud" title="Verbundene Teilnehmer">👥 0</span>
   <button id="lock" title="Abstimmung schließen/öffnen (L)">🔒 Schließen</button>
   <button id="reveal" title="Ergebnisse aufdecken (R)">👁 Ergebnisse</button>
+  <button id="quizEnd" title="Quiz jetzt auflösen" hidden>⏭ Auflösen</button>
   <button id="reset" title="Antworten dieser Folie löschen">↺ Zurücksetzen</button>
   <span class="aud" id="surveyCount" title="Ausgefüllte Fragebögen" hidden></span>
   <button id="surveyLock" title="Umfrage schließen/öffnen (L)" hidden>🔒 Umfrage schließen</button>
@@ -100,7 +101,7 @@
   <button id="reactBtn" title="Emoji-Reaktionen des Publikums ein/aus">😀</button>
   <button id="inviteBtn" title="Link kopieren, teilen, QR-Code speichern">📲 Einladen</button>
   <button id="qrBtn" title="Großer QR-Code (Q)">QR</button>
-  <button id="csvBtn" title="Ergebnisse als CSV (Excel) herunterladen">CSV</button>
+  <button id="csvBtn" title="Ergebnisbericht (Diagramme, PDF, CSV) in neuem Tab öffnen">📄 Bericht</button>
   <button id="notesBtn" title="Notizen (N)">Notizen</button>
   <button id="blackBtn" title="Schwarzer Bildschirm (B)">⬛</button>
   <button id="fsBtn" title="Vollbild (F)">⛶</button>
@@ -150,12 +151,12 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02f"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02f"></script>
-<script src="assets/common.js?v=2026-12-02f"></script>
-<script src="assets/canvas.js?v=2026-12-02f"></script>
-<script src="assets/store.js?v=2026-12-02f"></script>
-<script src="assets/live.js?v=2026-12-02f"></script>
+<script src="vendor/qrcode.js?v=2026-12-02g"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02g"></script>
+<script src="assets/common.js?v=2026-12-02g"></script>
+<script src="assets/canvas.js?v=2026-12-02g"></script>
+<script src="assets/store.js?v=2026-12-02g"></script>
+<script src="assets/live.js?v=2026-12-02g"></script>
 <script>
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -184,9 +185,9 @@ function render(next) {
   const interactive = s && TYPE_INFO[s.type].interactive;
   const sv = v.survey;
   view.render({
-    slide: s, theme: pres.theme, design: designOf(pres), results: v.results, code: v.code,
+    slide: s, theme: pres.theme, design: designOf(pres), results: v.results, board: v.board, code: v.code,
     locked: sv ? sv.locked : v.locked, audience: v.audience,
-    hideResults: sv ? !(sv.released || v.revealed) : (s && s.hideResults && !v.revealed),
+    hideResults: s && s.type === 'quiz' ? false : sv ? !(sv.released || v.revealed) : (s && s.hideResults && !v.revealed),
     hiddenText: sv ? 'Ergebnisse folgen am Ende der Präsentation' : '',
   });
   $('reactBtn').classList.toggle('off', !!room.live.reactionsOff);
@@ -201,7 +202,9 @@ function render(next) {
   }
   $('pos').textContent = v.slideCount ? `${v.slideIndex + 1} / ${v.slideCount}` : '0 / 0';
   $('aud').textContent = '👥 ' + v.audience;
-  $('lock').style.display = interactive && !sv ? '' : 'none';
+  const isQuiz = s && s.type === 'quiz';
+  $('quizEnd').hidden = !(isQuiz && v.results && v.results.state === 'running');
+  $('lock').style.display = interactive && !sv && !isQuiz ? '' : 'none';
   $('reset').style.display = interactive ? '' : 'none';
   $('reveal').style.display = interactive && !sv && s.hideResults ? '' : 'none';
   $('lock').textContent = v.locked ? '🔓 Öffnen' : '🔒 Schließen';
@@ -227,9 +230,15 @@ $('next').onclick = () => go('next');
 $('lock').onclick = () => control('lock');
 $('reveal').onclick = () => control('reveal');
 $('release').onclick = () => control('release');
+$('quizEnd').onclick = () => control('quizEnd');
 $('surveyLock').onclick = () => control('surveyLock');
 $('reset').onclick = () => { if (confirm('Alle Antworten dieser Folie löschen?')) control('resetSlide', { slideId: slide() && slide().id }); };
-$('csvBtn').onclick = () => downloadBlob(exportCsv(pres, room.live), (pres.title || 'ergebnisse') + ' – Ergebnisse.csv');
+$('csvBtn').onclick = () => {
+  if (!room) return;
+  const url = 'report.html?id=' + encodeURIComponent(id);
+  const w = window.open('', '_blank');   // sofort öffnen, sonst blockiert Safari das Fenster
+  Store.saveLive(room.live).finally(() => { if (w) w.location.href = url; else location.href = url; });
+};
 const toggle = (el, force) => el.classList.toggle('show', force);
 /** Schwarzbild / großer QR-Code – Zustand auch an die Moderator-Ansicht melden */
 function uiToggle(what, force) {

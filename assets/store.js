@@ -6,8 +6,8 @@
  */
 'use strict';
 
-const SLIDE_TYPES = ['content', 'image', 'canvas', 'join', 'choice', 'scale', 'wordcloud', 'open', 'qa'];
-const INTERACTIVE = ['choice', 'scale', 'wordcloud', 'open', 'qa'];
+const SLIDE_TYPES = ['content', 'image', 'canvas', 'join', 'choice', 'scale', 'wordcloud', 'open', 'qa', 'quiz', 'leaderboard'];
+const INTERACTIVE = ['choice', 'scale', 'wordcloud', 'open', 'qa', 'quiz'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const Store = (() => {
@@ -92,7 +92,7 @@ const Store = (() => {
   // ---------------- Live-Daten / Ergebnisse ----------------
   async function getLive(id) {
     const l = await tx('live', 'readonly', s => req(s.get(id)));
-    return Object.assign({ id, code: '', slideIndex: 0, locked: {}, reveal: {}, responses: {} }, l || {});
+    return Object.assign({ id, code: '', slideIndex: 0, locked: {}, reveal: {}, responses: {}, quiz: {}, names: {} }, l || {});
   }
   const saveLive = l => tx('live', 'readwrite', s => req(s.put(JSON.parse(JSON.stringify(l)))));
 
@@ -246,6 +246,12 @@ function sanitizeSlide(s) {
     if (!slide.options.length) slide.options = ['Option A', 'Option B'];
     slide.multiple = !!s.multiple;
     slide.chart = ['bars', 'donut'].includes(s.chart) ? s.chart : 'bars';
+  }
+  if (type === 'quiz') {
+    slide.options = (Array.isArray(s.options) ? s.options : []).slice(0, 6).map(o => str(o, 80));
+    while (slide.options.length < 2) slide.options.push('Antwort ' + (slide.options.length + 1));
+    slide.correct = clampInt(s.correct, 0, slide.options.length - 1, 0);
+    slide.time = clampInt(s.time, 5, 120, 20);
   }
   if (type === 'scale') { slide.max = clampInt(s.max, 3, 10, 5); slide.minLabel = str(s.minLabel, 60); slide.maxLabel = str(s.maxLabel, 60); }
   if (type === 'wordcloud') slide.maxWords = clampInt(s.maxWords, 1, 5, 3);

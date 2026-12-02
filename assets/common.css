@@ -338,3 +338,32 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 .stage .s-design .s-joinslide { display: flex; align-items: center; gap: 4cqw; }
 .stage .s-design .s-joinslide .js-qr { width: auto; height: 90%; aspect-ratio: 1; max-width: 45%; }
 .stage .s-design .s-text { font-size: 2.3cqw; }
+
+/* Quiz */
+.r-quiz { display: flex; flex-direction: column; gap: 2cqw; height: 100%; }
+.r-quiz .q-head { display: flex; align-items: center; gap: 2cqw; }
+.r-quiz .q-timer { display: flex; gap: 2cqw; align-items: baseline; flex: none; font-variant-numeric: tabular-nums; }
+.r-quiz .q-sec { font-size: 3.6cqw; font-weight: 800; color: var(--s-accent); min-width: 9cqw; }
+.r-quiz .q-cnt { font-size: 1.6cqw; color: var(--s-muted); }
+.r-quiz .q-bar { flex: 1; height: 1cqw; border-radius: 1cqw; background: var(--s-panel); overflow: hidden; }
+.r-quiz .q-bar i { display: block; height: 100%; width: 100%; background: var(--s-accent); transition: width .25s linear; }
+.r-quiz .q-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1.6cqw; min-height: 0; }
+.r-quiz.many .q-grid { grid-template-columns: 1fr 1fr 1fr; }
+.r-quiz .q-tile { position: relative; overflow: hidden; display: flex; align-items: center; gap: 1.6cqw; padding: 1.2cqw 2cqw; border-radius: 1.2cqw; background: var(--col); color: #fff; font-size: 2.4cqw; font-weight: 600; transition: opacity .4s, transform .4s; min-height: 0; }
+.r-quiz .q-shape { font-size: 2.6cqw; opacity: .85; flex: none; }
+.r-quiz .q-label { flex: 1; overflow-wrap: anywhere; position: relative; z-index: 1; text-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.r-quiz .q-count { font-size: 3cqw; font-weight: 800; position: relative; z-index: 1; }
+.r-quiz .q-fill { position: absolute; left: 0; bottom: 0; height: .7cqw; background: rgba(255,255,255,.75); transition: width .6s; }
+.r-quiz.done .q-tile.wrong { opacity: .35; transform: scale(.97); }
+.r-quiz.done .q-tile.right { box-shadow: 0 0 0 .5cqw var(--s-text); }
+.r-quiz.done .q-tile.right .q-label::after { content: '  ✓'; }
+
+/* Rangliste */
+.r-board { display: flex; flex-direction: column; gap: 1cqw; height: 100%; overflow: hidden; }
+.r-board .b-row { display: grid; grid-template-columns: 6cqw minmax(0, 1.2fr) 2fr 9cqw; align-items: center; gap: 1.6cqw; font-size: 2.2cqw; background: var(--s-panel); border-radius: 1cqw; padding: .8cqw 1.6cqw; animation: pop .4s ease-out both; }
+.r-board .b-row.top { font-size: 2.6cqw; font-weight: 700; }
+.r-board .b-rank { text-align: center; }
+.r-board .b-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r-board .b-bar { height: 1.2cqw; background: rgba(127,127,127,.15); border-radius: 1cqw; overflow: hidden; }
+.r-board .b-bar i { display: block; height: 100%; background: var(--col); border-radius: 1cqw; transition: width .8s; }
+.r-board .b-pts { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }

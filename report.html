@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="nr3-version" content="2026-12-02g">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nr3 – Ergebnisbericht</title>
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02g">
+<style>
+  body { background: var(--bg); }
+  .bar { position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .bar .spacer { flex: 1; }
+  .doc { max-width: 900px; margin: 0 auto; padding: 24px 16px 60px; }
+  .doc h1 { font-size: 26px; margin-bottom: 4px; }
+  .meta { color: var(--muted); margin-bottom: 18px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 22px; }
+  .fact { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-width: 120px; }
+  .fact b { display: block; font-size: 22px; }
+  .fact span { color: var(--muted); font-size: 13px; }
+  .q { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 18px; break-inside: avoid; page-break-inside: avoid; }
+  .q h2 { font-size: 18px; margin-bottom: 2px; }
+  .q .kind { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  .q .stage { border-radius: 8px; box-shadow: 0 0 0 1px var(--border); margin-bottom: 12px; }
+  table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.t td, table.t th { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  table.t th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  table.t td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .right { color: var(--ok); font-weight: 700; }
+  .empty { color: var(--muted); font-style: italic; }
+  @media print {
+    @page { margin: 14mm; }
+    :root { --bg: #fff; --surface: #fff; --surface-2: #f1f3f5; --border: #d0d4dc; --text: #000; --muted: #555; color-scheme: light; }
+    body { background: #fff; color: #000; }
+    .bar { display: none; }
+    .doc { padding: 0; max-width: none; }
+    .q { border-color: #ccc; }
+    .stage, .stage * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  <a class="btn ghost small" id="back" href="studio.html">← Zurück</a>
+  <span class="spacer"></span>
+  <button class="btn small" id="csv">⬇ CSV (Excel)</button>
+  <button class="btn primary small" id="print">🖨 Drucken / als PDF speichern</button>
+</div>
+<div class="doc" id="doc"><p class="hint">Bericht wird erstellt …</p></div>
+
+<script src="vendor/qrcode.js?v=2026-12-02g"></script>
+<script src="assets/common.js?v=2026-12-02g"></script>
+<script src="assets/canvas.js?v=2026-12-02g"></script>
+<script src="assets/store.js?v=2026-12-02g"></script>
+<script src="assets/live.js?v=2026-12-02g"></script>
+<script>
+'use strict';
+const id = new URLSearchParams(location.search).get('id');
+const doc = document.getElementById('doc');
+document.getElementById('print').onclick = () => window.print();
+
+function table(head, rows) {
+  return h('table', { class: 't' }, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
+    h('tbody', {}, rows.map(r => h('tr', {}, r.map((c, i) => h('td', { class: typeof c === 'number' || (i === r.length - 1 && /^[\d.,\s%·]+$/.test(String(c))) ? 'n' : '' }, c))))));
+}
+
+function details(slide, a, live) {
+  if (!a) return h('p', { class: 'empty' }, 'Keine Antworten.');
+  switch (a.type) {
+    case 'choice': {
+      const total = a.counts.reduce((x, y) => x + y, 0);
+      return table(['Antwort', 'Stimmen'], slide.options.map((o, i) => [o, `${a.counts[i]} · ${pct(a.counts[i], total)} %`]));
+    }
+    case 'scale':
+      return h('div', {}, h('p', {}, 'Durchschnitt: ', h('b', {}, a.average == null ? '–' : a.average.toFixed(1).replace('.', ',')), ` von ${slide.max}`),
+        table(['Wert', 'Stimmen'], a.counts.map((c, i) => [String(i + 1) + (i === 0 && slide.minLabel ? ' – ' + slide.minLabel : i === a.counts.length - 1 && slide.maxLabel ? ' – ' + slide.maxLabel : ''), c])));
+    case 'wordcloud':
+      return a.words.length ? table(['Begriff', 'Nennungen'], a.words.map(w => [w.word, w.count])) : h('p', { class: 'empty' }, 'Keine Begriffe.');
+    case 'open': {
+      const entries = responsesFor(live, slide).entries;
+      return entries.length ? table(['#', 'Antwort'], entries.map((e, i) => [String(i + 1), e.text])) : h('p', { class: 'empty' }, 'Keine Antworten.');
+    }
+    case 'qa':
+      return a.questions.length ? table(['Frage', 'Stimmen'], a.questions.map(q => [q.text + (q.answered ? ' (beantwortet)' : ''), q.votes])) : h('p', { class: 'empty' }, 'Keine Fragen.');
+    case 'quiz':
+      return table(['Antwort', 'Antworten'], slide.options.map((o, i) => [i === slide.correct ? h('span', { class: 'right' }, '✓ ' + o) : o, a.counts[i]]));
+  }
+  return h('span');
+}
+
+(async () => {
+  try {
+    const pres = await Store.get(id);
+    if (!pres) throw new Error('Präsentation nicht gefunden.');
+    await Store.preload(pres);
+    const live = await Store.getLive(id);
+    live.quiz = live.quiz || {};
+    live.names = live.names || {};
+    document.title = 'Ergebnisse – ' + pres.title;
+    document.getElementById('back').href = 'editor.html?id=' + encodeURIComponent(id);
+    document.getElementById('csv').onclick = () => downloadBlob(exportCsv(pres, live), pres.title + ' – Ergebnisse.csv');
+
+    const polls = pres.slides.map((s, i) => ({ s, i })).filter(x => INTERACTIVE.includes(x.s.type));
+    const people = new Set();
+    for (const { s } of polls) {
+      const r = live.responses[s.id];
+      if (!r) continue;
+      if (r.byPid) Object.keys(r.byPid).forEach(p => people.add(p));
+      if (r.entries) r.entries.forEach(e => people.add(e.pid));
+      if (r.questions) r.questions.forEach(q => { people.add(q.pid); q.votes.forEach(v => people.add(v)); });
+    }
+    const answered = polls.filter(({ s }) => { const a = aggregate(live, s); return a && (a.voters || (a.words && a.words.length) || (a.questions && a.questions.length)); }).length;
+
+    doc.innerHTML = '';
+    doc.append(h('h1', {}, pres.title), h('div', { class: 'meta' }, 'Ergebnisbericht · erstellt am ' + new Date().toLocaleString('de-DE', { dateStyle: 'long', timeStyle: 'short' })));
+    doc.append(h('div', { class: 'facts' },
+      h('div', { class: 'fact' }, h('b', {}, String(people.size)), h('span', {}, 'Teilnehmende')),
+      h('div', { class: 'fact' }, h('b', {}, String(polls.length)), h('span', {}, 'Fragen')),
+      h('div', { class: 'fact' }, h('b', {}, String(answered)), h('span', {}, 'mit Antworten'))));
+    if (!polls.length) doc.append(h('p', { class: 'empty' }, 'Diese Präsentation enthält keine Abstimmungen.'));
+
+    for (const { s, i } of polls) {
+      const a = aggregate(live, s);
+      const stage = h('div', { class: 'stage' });
+      const card = h('section', { class: 'q' },
+        h('h2', {}, s.title || 'Frage'), h('div', { class: 'kind' }, `Folie ${i + 1} · ${TYPE_INFO[s.type].icon} ${TYPE_INFO[s.type].label} · ${plural(a ? a.voters : 0, 'Person', 'Personen')}`),
+        stage, details(s, a, live));
+      doc.append(card);
+      // Diagramm wie auf der Leinwand (ohne QR-Code); Quiz immer aufgelöst zeigen
+      const r = a && a.type === 'quiz' ? Object.assign({}, a, { state: 'done', correct: s.correct }) : a;
+      new SlideView(stage).render({ slide: s, theme: pres.theme, design: designOf(pres), results: r, showJoin: false, hideResults: false });
+    }
+
+    if (pres.slides.some(s => s.type === 'quiz')) {
+      const lb = leaderboard(pres, live);
+      doc.append(h('section', { class: 'q' }, h('h2', {}, '🥇 Quiz-Rangliste'), h('div', { class: 'kind' }, plural(lb.length, 'Person', 'Personen') + ' mit Punkten'),
+        lb.length ? table(['Platz', 'Name', 'Punkte'], lb.map(e => [e.rank + '.', e.name, e.points.toLocaleString('de-DE')])) : h('p', { class: 'empty' }, 'Noch keine Punkte.')));
+    }
+  } catch (e) {
+    doc.innerHTML = '';
+    doc.append(h('p', {}, (e && e.message) || String(e)), h('a', { href: 'studio.html' }, 'Zur Übersicht'));
+  }
+})();
+</script>
+</body>
+</html>
