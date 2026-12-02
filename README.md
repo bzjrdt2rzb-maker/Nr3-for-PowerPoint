@@ -38,10 +38,13 @@ Im Editor **📋 Umfrage-Modus** einschalten. Dann gilt:
 
 ### Design aus der PowerPoint
 
-Beim Import einer .pptx wird das Design der Vorlage übernommen (**Design: aus PowerPoint**): Hintergrund,
-Logos und Balken des Masters, Farbpalette, Schriften sowie Position und Format des Titels. Abstimmungs-, Text- und
-Einladungsfolien sehen dann aus wie die übrigen Folien – Diagramme und Wortwolken nutzen die Farben der Vorlage,
-und auch die Handys des Publikums übernehmen die Akzentfarbe.
+Beim Import einer .pptx wird das Design der Vorlage übernommen (**Design: aus PowerPoint**): Hintergrund
+(auch Hintergrundbilder), kleine Elemente am Rand wie Logo, Fußzeile oder Seitenzahl, Farbpalette und Schriften.
+Abstimmungs-, Text- und Einladungsfolien nutzen dabei ein festes, gut lesbares Layout (Titel oben links, QR-Kasten
+oben rechts, Ergebnis darunter); große Deko-Grafiken der Vorlage und alles, was unter Titel, QR-Code oder Ergebnis
+läge, werden weggelassen. Schrift- und Diagrammfarben werden nach der tatsächlichen Helligkeit des Hintergrunds
+gewählt, damit auch auf dunklen Bild-Hintergründen alles kontrastreich bleibt. Bereits gespeicherte Präsentationen
+werden beim nächsten Öffnen automatisch neu berechnet. Auch die Handys des Publikums übernehmen die Akzentfarbe.
 
 ## Folientypen
 

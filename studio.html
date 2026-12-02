@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02g">
+<meta name="nr3-version" content="2026-12-02h">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Studio</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02g">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02h">
 <style>
   header.top { display: flex; align-items: center; gap: 16px; padding: 18px 28px; border-bottom: 1px solid var(--border); background: var(--surface); }
   header.top .logo { font-weight: 800; font-size: 20px; letter-spacing: -.02em; }
@@ -64,14 +64,14 @@
     <p class="hint">Alles läuft in deinem Browser. Teilnehmende verbinden sich direkt mit dem Präsentations-Fenster; ein öffentlicher Vermittlungsdienst (PeerJS) hilft nur beim Verbindungsaufbau.</p>
   </div>
 </main>
-<script src="vendor/qrcode.js?v=2026-12-02g"></script>
-<script src="assets/common.js?v=2026-12-02g"></script>
-<script src="assets/canvas.js?v=2026-12-02g"></script>
-<script src="assets/store.js?v=2026-12-02g"></script>
-<script src="vendor/fflate.min.js?v=2026-12-02g"></script>
-<script src="assets/pptx.js?v=2026-12-02g"></script>
-<script src="assets/import.js?v=2026-12-02g"></script>
-<script src="assets/live.js?v=2026-12-02g"></script>
+<script src="vendor/qrcode.js?v=2026-12-02h"></script>
+<script src="assets/common.js?v=2026-12-02h"></script>
+<script src="assets/canvas.js?v=2026-12-02h"></script>
+<script src="assets/store.js?v=2026-12-02h"></script>
+<script src="vendor/fflate.min.js?v=2026-12-02h"></script>
+<script src="assets/pptx.js?v=2026-12-02h"></script>
+<script src="assets/import.js?v=2026-12-02h"></script>
+<script src="assets/live.js?v=2026-12-02h"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -169,6 +169,7 @@ async function openFiles(files) {
     }
     if (r.errors.length) r.warnings.push('Nicht übernommen: ' + r.errors.map(e => `${e.file} (${e.message})`).join('; '));
     overlay.set('Präsentation wird angelegt …', '');
+    if (r.design) { overlay.set('Design wird übernommen …', ''); await Canvas.analyzeDesign(r.design); }
     const p = await Store.create(r.title, r.slides, r.design ? { design: r.design, theme: 'design' } : {});
     try {
       sessionStorage.setItem('nr3importNotice', JSON.stringify({ warn: r.warnings.length > 0, text: [r.messages.join(' · ') + '. Füge jetzt über „+ Folie hinzufügen“ Abstimmungen ein.'].concat(r.warnings).join(' ') }));

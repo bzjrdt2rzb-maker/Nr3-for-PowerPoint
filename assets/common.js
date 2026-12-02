@@ -3,7 +3,7 @@
 
 // Versionsprüfung: Seite und Programmdateien müssen zusammenpassen (sonst einmal neu laden,
 // z. B. wenn der Browser noch alte Dateien zwischengespeichert hat)
-const APP_VERSION = '2026-12-02g';
+const APP_VERSION = '2026-12-02h';
 (() => {
   const meta = document.querySelector('meta[name="nr3-version"]');
   const pageVersion = meta && meta.content;
@@ -112,6 +112,15 @@ function qrSvg(text) {
 
 const COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'var(--c6)', 'var(--c7)', 'var(--c8)'];
 const col = i => COLORS[i % COLORS.length];
+/** Schriftfarbe auf einer farbigen Fläche: Weiß, außer die Fläche ist zu hell */
+function inkFor(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return '#fff';
+  const v = [0, 2, 4].map(i => parseInt(m[1].substr(i, 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const L = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  const white = 1.05 / (L + 0.05), dark = (L + 0.05) / 0.064;
+  return white >= 3 || white >= dark ? '#fff' : '#1c2030';
+}
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -286,7 +295,7 @@ function quizRenderer(slide) {
   const tiles = slide.options.map((o, i) => {
     const count = h('span', { class: 'q-count' });
     const fill = h('i', { class: 'q-fill' });
-    const el = h('div', { class: 'q-tile', style: { '--col': col(i) } }, h('span', { class: 'q-shape' }, QUIZ_SHAPES[i % QUIZ_SHAPES.length]), h('span', { class: 'q-label' }, o), count, fill);
+    const el = h('div', { class: 'q-tile', style: { '--col': col(i), '--ink': `var(--k${(i % 8) + 1}, #fff)` } }, h('span', { class: 'q-shape' }, QUIZ_SHAPES[i % QUIZ_SHAPES.length]), h('span', { class: 'q-label' }, o), count, fill);
     return { el, count, fill };
   });
   const el = h('div', { class: 'r-quiz' + (slide.options.length > 4 ? ' many' : '') }, h('div', { class: 'q-head' }, timer, ring), h('div', { class: 'q-grid' }, tiles.map(t => t.el)));
@@ -406,7 +415,7 @@ class SlideView {
   /** Farben & Schriften der Präsentation als CSS-Variablen setzen (oder entfernen) */
   applyPalette(design) {
     const st = this.stage.style;
-    const names = ['--s-bg', '--s-text', '--s-muted', '--s-accent', '--s-panel', '--s-font', '--s-head-font', '--c1', '--c2', '--c3', '--c4', '--c5', '--c6', '--c7', '--c8'];
+    const names = ['--s-bg', '--s-text', '--s-muted', '--s-accent', '--s-panel', '--s-font', '--s-head-font', ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap(i => ['--c' + i, '--k' + i])];
     const p = design && design.palette;
     this.stage.classList.toggle('designed', !!p);
     if (!p) { names.forEach(n => st.removeProperty(n)); return; }
@@ -419,7 +428,7 @@ class SlideView {
     st.setProperty('--s-font', p.font ? fc(p.font) : 'inherit');
     st.setProperty('--s-head-font', p.headFont ? fc(p.headFont) : 'inherit');
     const cols = p.colors.length ? p.colors : [p.accent];
-    for (let i = 0; i < 8; i++) st.setProperty('--c' + (i + 1), cols[i % cols.length]);
+    for (let i = 0; i < 8; i++) { st.setProperty('--c' + (i + 1), cols[i % cols.length]); st.setProperty('--k' + (i + 1), inkFor(cols[i % cols.length])); }
   }
 
   build(o) {
@@ -492,49 +501,74 @@ class SlideView {
   }
 
   /** Folie im Design der importierten PowerPoint: Hintergrund + Vorlagen-Grafiken, Titel- und Inhaltsbereich */
+  /**
+   * Folie im Look der importierten PowerPoint: Hintergrund, Schriften, Titelfarbe und kleine Elemente am Rand
+   * (Logo, Fußzeile) aus der Vorlage – aber ein festes, gut lesbares Layout. Große Deko-Grafiken der Vorlage
+   * werden weggelassen, damit nichts überlappt.
+   */
   buildDesigned(o, d) {
     const { slide } = o;
     const info = TYPE_INFO[slide.type];
     const st = this.stage;
     st.classList.remove('interactive');
-    const { wrap, cv } = Canvas.render({ aspect: d.aspect, bg: d.bg, items: d.items });
-    st.append(wrap);
-    const T = d.title, B = d.body, ar = d.aspect;
+    st.classList.toggle('designed-dark', !!d.dark);
+    const T = d.title, ar = d.aspect;
+    const H = v => v * ar; // Höhe in % der Folienhöhe aus cqw (Breiten-%) umrechnen
     const place = (el, r) => Object.assign(el.style, { left: r.x + '%', top: r.y + '%', width: r.w + '%', height: r.h + '%' });
+
+    // feste Bereiche: Titel oben, Inhalt darunter (in % der Folie)
+    const mx = 5.5, top = H(4.2);
+    const titleH = H(9.5);
+    const bodyTop = top + titleH + H(1.8);
+    const bodyBottom = 100 - H(6.5);
+    const showJoin = info.interactive && o.showJoin !== false;
+    const titleW = 100 - 2 * mx - (showJoin ? 36 : 0);
+
+    // Hintergrund + kleine Randelemente der Vorlage – aber nichts, was unter Titel, QR-Kasten oder Inhalt läge
+    const busy = [{ x: mx, y: top, w: titleW, h: titleH }, { x: mx, y: bodyTop, w: 100 - 2 * mx, h: bodyBottom - bodyTop }];
+    if (showJoin) busy.push({ x: 62, y: 0, w: 38, h: top + H(10.5) });
+    const rectOf = it => it.kind === 'line'
+      ? { x: Math.min(it.x1, it.x2), y: Math.min(it.y1, it.y2), w: Math.max(0.5, Math.abs(it.x2 - it.x1)), h: Math.max(0.5, Math.abs(it.y2 - it.y1)) }
+      : it;
+    const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    const free = it => { const r = rectOf(it); const area = Math.max(0.01, r.w * r.h); return busy.every(b => overlap(r, b) / area < 0.2); };
+    const deco = (d.items || []).filter(it => Canvas.isDecoration(it) && (Canvas.isBackdrop(it) || free(it)));
+    const { wrap, cv } = Canvas.render({ aspect: d.aspect, bg: d.bg, items: deco });
+    st.append(wrap);
     const lay = h('div', { class: 's-design' });
     cv.append(lay);
 
-    // Titel (Position und Format aus der Vorlage)
-    let titleW = T.w;
     let join = null;
-    if (info.interactive && o.showJoin !== false) {
-      const q = Math.min(Math.max((T.h / ar) * 0.8, 6), 10.5); // QR-Größe in cqw
+    if (showJoin) {
+      const q = 8; // QR-Größe in cqw
       join = joinBox(o.code, q);
       join.classList.add('d-join');
-      Object.assign(join.style, { right: (100 - T.x - T.w) + '%', top: `calc(${T.y + T.h / 2}% - ${q / 2 + 0.6}cqw)` });
-      titleW = Math.max(T.w * 0.4, T.w - q - 19);
+      Object.assign(join.style, { right: '2.5%', top: `calc(${top}% - 0.8cqw)` });
     }
-    const title = h('div', { class: 'd-title' + (slide.title ? '' : ' s-placeholder') }, h('div', {}, slide.title || (info.interactive ? 'Deine Frage …' : slide.type === 'join' ? 'Macht mit!' : slide.type === 'leaderboard' ? 'Rangliste' : 'Titel')));
-    place(title, Object.assign({}, T, { w: titleW }));
+    const titleText = slide.title || (info.interactive ? 'Deine Frage …' : slide.type === 'join' ? 'Macht mit!' : slide.type === 'leaderboard' ? 'Rangliste' : 'Titel');
+    const title = h('div', { class: 'd-title' + (slide.title ? '' : ' s-placeholder') }, h('div', {}, titleText));
+    place(title, { x: mx, y: top, w: titleW, h: titleH });
+    // Schriftgröße: wie in der Vorlage, aber begrenzt – lange Titel etwas kleiner
+    let size = Math.min(Math.max(T.size || 4.2, 3), 4.6);
+    if (titleText.length > 45) size = Math.min(size, 3.4);
+    if (titleText.length > 80) size = Math.min(size, 2.8);
     Object.assign(title.style, {
-      fontSize: T.size + 'cqw', fontWeight: T.bold ? '700' : '400', fontStyle: T.italic ? 'italic' : '',
-      textAlign: T.align, color: T.color || '', alignItems: { t: 'flex-start', ctr: 'center', b: 'flex-end' }[T.anchor] || 'center',
-      justifyContent: { left: 'flex-start', center: 'center', right: 'flex-end' }[T.align] || 'flex-start',
+      fontSize: size + 'cqw', fontWeight: T.bold ? '700' : '600', fontStyle: T.italic ? 'italic' : '',
+      textAlign: 'left', color: T.color || '', alignItems: 'flex-end', justifyContent: 'flex-start',
       textTransform: T.caps ? 'uppercase' : '', fontFamily: T.font ? Canvas.fontCss(T.font) : '',
     });
     lay.append(title);
     if (join) lay.append(join);
 
     const body = h('div', { class: 's-body d-body' });
-    place(body, B);
-    if (B.color) body.style.color = B.color;
-    if (B.font) body.style.fontFamily = Canvas.fontCss(B.font);
+    place(body, { x: mx, y: bodyTop, w: 100 - 2 * mx, h: bodyBottom - bodyTop });
+    if (d.body && d.body.color) body.style.color = d.body.color;
+    if (d.body && d.body.font) body.style.fontFamily = Canvas.fontCss(d.body.font);
     lay.append(body);
 
     if (slide.type === 'join') {
       body.classList.add('s-joinslide');
-      const txt = joinText(slide, o.code, true);
-      body.append(txt, h('div', { class: 'js-qr', html: o.code ? qrSvg(joinLink(o.code)) : '' }));
+      body.append(joinText(slide, o.code, true), h('div', { class: 'js-qr', html: o.code ? qrSvg(joinLink(o.code)) : '' }));
       return;
     }
     if (slide.type === 'leaderboard') { this.boardBox = body; return; }
@@ -546,7 +580,7 @@ class SlideView {
     }
     this.resultBox = body;
     this.meta = h('div', { class: 's-meta d-meta' });
-    Object.assign(this.meta.style, { left: B.x + '%', top: `calc(${Math.min(96, B.y + B.h)}% - 3.2cqw)` });
+    Object.assign(this.meta.style, { left: mx + '%', top: `calc(${bodyBottom}% + 0.6cqw)` });
     lay.append(this.meta);
     this.renderer = RENDERERS[slide.type](slide, this.ctx);
     this.showingEmpty = null;

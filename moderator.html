@@ -2,12 +2,12 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02g">
+<meta name="nr3-version" content="2026-12-02h">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14161c">
 <title>Nr3 – Moderator</title>
 <link rel="icon" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02g">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02h">
 <style>
   html, body { min-height: 100%; }
   body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; touch-action: manipulation; }
@@ -91,11 +91,11 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02g"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02g"></script>
-<script src="assets/common.js?v=2026-12-02g"></script>
-<script src="assets/canvas.js?v=2026-12-02g"></script>
-<script src="assets/store.js?v=2026-12-02g"></script>
+<script src="vendor/qrcode.js?v=2026-12-02h"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02h"></script>
+<script src="assets/common.js?v=2026-12-02h"></script>
+<script src="assets/canvas.js?v=2026-12-02h"></script>
+<script src="assets/store.js?v=2026-12-02h"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -331,6 +331,7 @@ async function startLocal() {
   try {
     pres = await Store.get(localId);
     if (pres) await Store.preload(pres);
+    if (pres && pres.design && pres.design.v !== 2) await Canvas.analyzeDesign(pres.design);
   } catch { /* Vorschau ohne Folien */ }
   let lastSeen = 0;
   const ch = new BroadcastChannel('nr3-mod-' + localId);

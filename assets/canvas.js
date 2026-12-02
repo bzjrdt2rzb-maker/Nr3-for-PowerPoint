@@ -933,6 +933,7 @@ const Canvas = (() => {
     const t = d.title || {}, b = d.body || {}, p = d.palette || {};
     return {
       id: (typeof d.id === 'string' ? d.id.replace(/[^A-Za-z0-9]/g, '') : '').slice(0, 20) || newSlideId(),
+      v: d.v === 2 ? 2 : 1, dark: !!d.dark,
       aspect: base.aspect, bg: base.bg, items: base.items.filter(i => i.kind !== 'missing'),
       title: Object.assign(rect(t, { x: 5, y: 4, w: 90, h: 15 }), {
         font: okFont(t.font), size: okNum(t.size, 1.5, 8, 4.2), color: okColor(t.color), bold: !!t.bold, italic: !!t.italic,
@@ -948,5 +949,102 @@ const Canvas = (() => {
     };
   }
 
-  return { render, sanitizeHtml, sanitizeSlideData, sanitizeItem, sanitizeDesign, fontCss, Editor, chartSvg };
+  // ---------------------------------------------------------------- Design auswerten
+  const hexRgb = c => {
+    let m = /^#([0-9a-f]{6})/i.exec(c || '');
+    if (m) { const n = parseInt(m[1], 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => v / 255); }
+    m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i.exec(c || '');
+    return m ? [m[1], m[2], m[3]].map(v => Math.min(1, +v / 255)) : null;
+  };
+  const lin = v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  const relLum = rgb => 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+  const contrast = (a, b) => { const x = relLum(a), y = relLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const toHex = rgb => '#' + rgb.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+
+  /** Durchschnittsfarbe eines gespeicherten Bildes (für Hintergrundbilder) */
+  function sampleImage(ref) {
+    return new Promise(resolve => {
+      const url = imgSrc(ref);
+      if (!url) { resolve(null); return; }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 24; c.height = 24;
+          const x = c.getContext('2d');
+          x.drawImage(img, 0, 0, 24, 24);
+          const d = x.getImageData(0, 0, 24, 24).data;
+          let r = 0, g = 0, b = 0, n = 0;
+          for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 128) continue; r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+          resolve(n ? [r / n / 255, g / n / 255, b / n / 255] : null);
+        } catch { resolve(null); }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+  }
+
+  /** Großes Bild über (fast) die ganze Folie = Hintergrundbild */
+  const isBackdrop = it => it.kind === 'image' && it.w >= 85 && it.h >= 85;
+  /** Für Abstimmungsfolien nur Hintergrund und kleine Elemente am Rand (Logo, Fußzeile, Seitenzahl) übernehmen */
+  function isDecoration(it) {
+    if (isBackdrop(it)) return true;
+    if (it.kind === 'missing' || it.kind === 'chart' || it.kind === 'table') return false;
+    if (it.kind === 'line') {
+      const ys = [it.y1, it.y2], xs = [it.x1, it.x2];
+      return Math.max(...ys) <= 14 || Math.min(...ys) >= 86 || Math.max(...xs) <= 10 || Math.min(...xs) >= 90;
+    }
+    const area = (it.w * it.h) / 100;
+    const nearEdge = it.y + it.h <= 14 || it.y >= 86 || it.x + it.w <= 10 || it.x >= 90;
+    return area <= 8 && nearEdge;
+  }
+
+  const DARK_SET = ['#ffd43b', '#74c0fc', '#8ce99a', '#faa2c1', '#b197fc', '#ffa94d'];
+  const LIGHT_SET = ['#3b5bdb', '#f08c00', '#2f9e44', '#e64980', '#7048e8', '#1098ad'];
+
+  /**
+   * Tatsächliche Hintergrundhelligkeit bestimmen (auch bei Bildern) und Farben mit genug Kontrast wählen.
+   * Ergebnis: d.dark, d.palette (Text, gedämpfter Text, Flächen, Diagrammfarben), d.v = 2
+   */
+  async function analyzeDesign(d) {
+    if (!d) return d;
+    let rgb = null;
+    const back = (d.items || []).find(isBackdrop);
+    if (back) rgb = await sampleImage(back.src);
+    if (!rgb && d.bg && d.bg.image) rgb = await sampleImage(d.bg.image);
+    if (!rgb && d.bg && d.bg.gradient) {
+      const cols = d.bg.gradient.stops.map(s => hexRgb(s[1])).filter(Boolean);
+      if (cols.length) rgb = [0, 1, 2].map(i => cols.reduce((a, c) => a + c[i], 0) / cols.length);
+    }
+    if (!rgb && d.bg && d.bg.color) rgb = hexRgb(d.bg.color);
+    if (!rgb) rgb = [1, 1, 1];
+    const dark = contrast(rgb, [1, 1, 1]) > contrast(rgb, [0, 0, 0]);
+    const p = d.palette;
+    const pick = (c, min) => { const v = hexRgb(c); return v && contrast(v, rgb) >= min ? c : null; };
+    p.text = pick(p.text, 4.5) || (dark ? '#ffffff' : '#1c2030');
+    if (d.title) d.title.color = pick(d.title.color, 3) || p.text;
+    if (d.body) d.body.color = pick(d.body.color, 4.5) || p.text;
+    p.bg = toHex(rgb);
+    p.muted = dark ? 'rgba(255,255,255,0.72)' : 'rgba(0,0,0,0.6)';
+    p.panel = dark ? 'rgba(255,255,255,0.13)' : 'rgba(0,0,0,0.055)';
+    // Diagrammfarben: Akzentfarben der Vorlage mit genug Kontrast, sonst gut sichtbare Standardfarben
+    const usable = [];
+    for (const c of p.colors) { const v = hexRgb(c); if (v && contrast(v, rgb) >= 2.4 && !usable.includes(c)) usable.push(c); }
+    for (const c of dark ? DARK_SET : LIGHT_SET) if (usable.length < 6 && !usable.includes(c)) usable.push(c);
+    p.colors = usable.slice(0, 8);
+    // Akzent (Timer, Zahlen): Farbton der Vorlage behalten, bei zu wenig Kontrast aufhellen bzw. abdunkeln
+    const strengthen = (c, min) => {
+      let v = hexRgb(c);
+      if (!v) return null;
+      const to = dark ? 1 : 0;
+      for (let k = 0; k < 12 && contrast(v, rgb) < min; k++) v = v.map(x => x + (to - x) * 0.15);
+      return contrast(v, rgb) >= min ? toHex(v) : null;
+    };
+    p.accent = strengthen(p.accent, 3) || usable[0];
+    d.dark = dark;
+    d.v = 2;
+    return d;
+  }
+
+  return { render, sanitizeHtml, sanitizeSlideData, sanitizeItem, sanitizeDesign, analyzeDesign, isDecoration, isBackdrop, fontCss, Editor, chartSvg };
 })();

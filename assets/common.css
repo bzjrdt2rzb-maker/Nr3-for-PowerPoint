@@ -349,7 +349,7 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 .r-quiz .q-bar i { display: block; height: 100%; width: 100%; background: var(--s-accent); transition: width .25s linear; }
 .r-quiz .q-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1.6cqw; min-height: 0; }
 .r-quiz.many .q-grid { grid-template-columns: 1fr 1fr 1fr; }
-.r-quiz .q-tile { position: relative; overflow: hidden; display: flex; align-items: center; gap: 1.6cqw; padding: 1.2cqw 2cqw; border-radius: 1.2cqw; background: var(--col); color: #fff; font-size: 2.4cqw; font-weight: 600; transition: opacity .4s, transform .4s; min-height: 0; }
+.r-quiz .q-tile { position: relative; overflow: hidden; display: flex; align-items: center; gap: 1.6cqw; padding: 1.2cqw 2cqw; border-radius: 1.2cqw; background: var(--col); color: var(--ink, #fff); font-size: 2.4cqw; font-weight: 600; transition: opacity .4s, transform .4s; min-height: 0; }
 .r-quiz .q-shape { font-size: 2.6cqw; opacity: .85; flex: none; }
 .r-quiz .q-label { flex: 1; overflow-wrap: anywhere; position: relative; z-index: 1; text-shadow: 0 1px 2px rgba(0,0,0,.25); }
 .r-quiz .q-count { font-size: 3cqw; font-weight: 800; position: relative; z-index: 1; }
@@ -367,3 +367,11 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 .r-board .b-bar { height: 1.2cqw; background: rgba(127,127,127,.15); border-radius: 1cqw; overflow: hidden; }
 .r-board .b-bar i { display: block; height: 100%; background: var(--col); border-radius: 1cqw; transition: width .8s; }
 .r-board .b-pts { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+
+/* Folien im PowerPoint-Design: Kasten "Mitmachen" passend zum Hintergrund */
+.stage.designed .s-join { background: var(--s-panel); color: var(--s-muted); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.stage.designed .s-join .url, .stage.designed .s-join b { color: var(--s-text); }
+.stage.designed .s-design .d-meta .s-badge { background: var(--s-panel); color: var(--s-text); }
+.stage.designed .r-bars .total, .stage.designed .r-empty, .stage.designed .r-hidden { color: var(--s-muted); }
+.stage.designed .r-empty .big { color: var(--s-text); }
+.stage.designed .r-bar .val, .stage.designed .r-bar .lab { color: var(--s-text); }
