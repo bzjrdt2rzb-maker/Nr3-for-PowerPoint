@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-03c">
+<meta name="nr3-version" content="2026-12-03d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Editor</title>
 <link rel="icon" href="assets/favicon.svg">
@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nr3">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-03c">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-03d">
 <style>
   html, body { height: 100%; }
   body { display: flex; flex-direction: column; }
@@ -137,13 +137,13 @@
 <input type="file" id="importFiles" multiple hidden>
 <input type="file" id="singleFile" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 
-<script src="vendor/qrcode.js?v=2026-12-03c"></script>
-<script src="assets/common.js?v=2026-12-03c"></script>
-<script src="assets/canvas.js?v=2026-12-03c"></script>
-<script src="assets/store.js?v=2026-12-03c"></script>
-<script src="vendor/fflate.min.js?v=2026-12-03c"></script>
-<script src="assets/pptx.js?v=2026-12-03c"></script>
-<script src="assets/import.js?v=2026-12-03c"></script>
+<script src="vendor/qrcode.js?v=2026-12-03d"></script>
+<script src="assets/common.js?v=2026-12-03d"></script>
+<script src="assets/canvas.js?v=2026-12-03d"></script>
+<script src="assets/store.js?v=2026-12-03d"></script>
+<script src="vendor/fflate.min.js?v=2026-12-03d"></script>
+<script src="assets/pptx.js?v=2026-12-03d"></script>
+<script src="assets/import.js?v=2026-12-03d"></script>
 <script>
 'use strict';
 const id = new URLSearchParams(location.search).get('id');
@@ -256,7 +256,7 @@ async function save() {
     $('#saveState').textContent = dirty ? 'Ungespeichert …' : 'Gespeichert ✓';
   } catch (e) {
     $('#saveState').textContent = 'Fehler!';
-    toast('Speichern fehlgeschlagen: ' + e.message);
+    errorToast(codeOf(e, 'E113'), 'Speichern fehlgeschlagen: ' + e.message);
     dirty = true;
   } finally { saving = false; }
 }
@@ -680,7 +680,7 @@ function pickImage(cb) { pickCb = cb; $('#singleFile').value = ''; $('#singleFil
 $('#singleFile').addEventListener('change', async e => {
   const f = e.target.files[0];
   if (!f || !pickCb) return;
-  try { pickCb(await upload(f)); } catch (err) { showError('Bild konnte nicht übernommen werden', describeError(err)); }
+  try { pickCb(await upload(f)); } catch (err) { showError('Bild konnte nicht übernommen werden', describeError(err), null, codeOf(err, 'E132')); }
   e.target.value = '';
 });
 
@@ -689,14 +689,14 @@ async function insertFiles(fileList) {
   const overlay = busyOverlay('Wird gelesen …');
   let r;
   try { r = await importFiles(fileList, overlay); }
-  catch (e) { overlay.close(); if (e && e.name === 'AbortError') toast('Abgebrochen'); else showError('Import fehlgeschlagen', describeError(e)); return; }
+  catch (e) { overlay.close(); if (e && e.name === 'AbortError') toast('Abgebrochen'); else showError('Import fehlgeschlagen', describeError(e), null, codeOf(e, 'E130')); return; }
   overlay.close();
   if (!r.slides.length) {
     showError('Die Datei konnte nicht übernommen werden', importErrorText(r) || 'Keine Folien gefunden.',
-      'Tipp: In PowerPoint „Datei → Speichern unter → PDF“ wählen und die PDF einfügen – das klappt auf allen Geräten am zuverlässigsten.');
+      'Tipp: In PowerPoint „Datei → Speichern unter → PDF“ wählen und die PDF einfügen – das klappt auf allen Geräten am zuverlässigsten.', 'E131');
     return;
   }
-  if (r.errors.length) showError('Nicht alle Dateien konnten übernommen werden', importErrorText(r));
+  if (r.errors.length) showError('Nicht alle Dateien konnten übernommen werden', importErrorText(r), null, 'E131');
   if (r.warnings.length) showNotice(r.warnings.join(' '));
   const at = pres.slides.length ? current + 1 : 0;
   pres.slides.splice(at, 0, ...r.slides);
@@ -836,7 +836,8 @@ document.addEventListener('keydown', e => {
     await Store.preload(pres);
     // Design älterer Importe einmal nachrechnen (Hintergrundhelligkeit, Farben mit Kontrast)
     if (pres.design && pres.design.v !== Canvas.DESIGN_V) { await Canvas.analyzeDesign(pres.design); await Store.save(pres); }
-    previewCode = await Store.ensureRoomCode(id);
+    // Raumcode für die Vorschau nicht abwarten – die Folien sollen sofort erscheinen
+    Store.ensureRoomCode(id).then(c => { previewCode = c; if (pres.slides.some(x => x.type === 'join')) renderPreview(); }, e => logError(codeOf(e, 'E112'), 'Raumcode: ' + e.message));
     $('#title').value = pres.title;
     syncThemeSelect();
     updateSurveyBtn();
@@ -850,8 +851,13 @@ document.addEventListener('keydown', e => {
       if (note) { sessionStorage.removeItem('nr3importNotice'); const n = JSON.parse(note); showNotice(n.text, n.warn); }
     } catch { /* ohne Speicher */ }
   } catch (e) {
-    document.body.innerHTML = '<p style="padding:40px">Präsentation nicht gefunden. <a href="studio.html">Zur Übersicht</a></p>';
-    if (e && e.message !== 'nicht gefunden') showError('Präsentation konnte nicht geladen werden', describeError(e));
+    const notFound = e && e.message === 'nicht gefunden';
+    document.body.innerHTML = '';
+    document.body.append(h('div', { style: { padding: '40px', maxWidth: '640px', lineHeight: '1.5' } },
+      h('p', {}, notFound ? 'Präsentation nicht gefunden.' : 'Die Präsentation konnte nicht geladen werden.'),
+      h('p', {}, h('a', { href: location.href }, 'Nochmal versuchen'), ' · ', h('a', { href: 'studio.html' }, 'Zur Übersicht'))));
+    if (notFound) document.body.firstChild.append(errBadge(logError('E120', 'Präsentation ' + id)));
+    else showError('Präsentation konnte nicht geladen werden', describeError(e), null, codeOf(e, 'E121'));
   }
 })();
 </script>

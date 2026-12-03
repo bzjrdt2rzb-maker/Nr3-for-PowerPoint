@@ -3,7 +3,7 @@
 
 // Versionsprüfung: Seite und Programmdateien müssen zusammenpassen (sonst einmal neu laden,
 // z. B. wenn der Browser noch alte Dateien zwischengespeichert hat)
-const APP_VERSION = '2026-12-03c';
+const APP_VERSION = '2026-12-03d';
 (() => {
   const meta = document.querySelector('meta[name="nr3-version"]');
   const pageVersion = meta && meta.content;
@@ -308,13 +308,13 @@ function h(tag, attrs, ...children) {
 }
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms) {
   let el = document.querySelector('.toast');
   if (!el) { el = h('div', { class: 'toast', role: 'status' }); document.body.append(el); }
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms || 2600);
 }
 
 /** Einfaches Text-Format: Zeilen mit "- " oder "* " werden Aufzählungen, **fett**, _kursiv_. */
@@ -966,23 +966,86 @@ function importSummary(result) {
 // Fehleranzeige (bleibt stehen, bis sie geschlossen wird)
 // ---------------------------------------------------------------------------
 
-function showError(title, details, hint) {
+// ---------------------------------------------------------------------------
+// Fehlercodes: Jede Fehlermeldung hat eine kurze Nummer, die man einfach weitergeben kann.
+// Alle Fehler werden auf dem Gerät gespeichert (Systemcheck → „Letzte Fehler“), auch wenn die
+// Meldung schnell wieder verschwindet. Liste der Codes: README.md → „Fehlercodes“.
+// ---------------------------------------------------------------------------
+const ERROR_CODES = {
+  E100: 'Unerwarteter Programmfehler',
+  E110: 'Browser-Speicher nicht verfügbar (privates Fenster?)',
+  E111: 'Browser-Speicher blockiert (anderes Nr3-Fenster)',
+  E112: 'Browser-Speicher antwortet nicht',
+  E113: 'Speichern fehlgeschlagen',
+  E114: 'Browser-Speicher voll',
+  E120: 'Präsentation nicht gefunden',
+  E121: 'Präsentation konnte nicht geladen werden',
+  E130: 'Import fehlgeschlagen',
+  E131: 'Datei konnte nicht übernommen werden',
+  E132: 'Bild konnte nicht übernommen werden',
+  E133: 'Gesicherte Datei konnte nicht geöffnet werden',
+  E140: 'Präsentation konnte nicht angelegt werden',
+  E141: 'Einladung nicht möglich',
+  E200: 'Präsentation: Vermittlung nicht erreichbar',
+  E201: 'Präsentation: Verbindung zur Vermittlung unterbrochen',
+  E210: 'Präsentation: Handy mit alter Mitmach-Seite',
+  E211: 'Präsentation: Handy konnte nicht verbinden (auch nicht über den Ausweichweg)',
+  E300: 'Handy: Vermittlung nicht erreichbar',
+  E301: 'Handy: Raum nicht geöffnet',
+  E302: 'Handy: Raum gefunden, Netzwerk lässt keine Verbindung zu',
+  E303: 'Handy: Verbindung fehlgeschlagen',
+  E304: 'Handy: Verbindung zur Präsentation unterbrochen',
+  E310: 'Fernbedienung: Präsentation nicht erreichbar',
+  E311: 'Fernbedienung: Zugang verweigert',
+};
+const ERROR_LOG_KEY = 'nr3-errors';
+/** Fehler mit Code merken (max. 40, neueste zuletzt) – liefert den Code zurück */
+function logError(code, detail) {
+  code = ERROR_CODES[code] ? code : 'E100';
+  try {
+    const list = JSON.parse(localStorage.getItem(ERROR_LOG_KEY) || '[]');
+    const page = location.pathname.split('/').pop() || 'index.html';
+    const d = String(detail || '').slice(0, 600);
+    const last = list[list.length - 1];
+    // gleiche Meldung kurz hintereinander nur einmal
+    if (!(last && last.code === code && last.detail === d && Date.now() - last.t < 30000)) {
+      list.push({ t: Date.now(), code, page, v: APP_VERSION, detail: d });
+      localStorage.setItem(ERROR_LOG_KEY, JSON.stringify(list.slice(-40)));
+    }
+  } catch { /* ohne Speicher */ }
+  return code;
+}
+function errorLog() { try { return JSON.parse(localStorage.getItem(ERROR_LOG_KEY) || '[]'); } catch { return []; } }
+/** Code eines Fehlers (Fehler aus dem Speicher bringen ihren eigenen Code mit) */
+const codeOf = (e, fallback) => (e && ERROR_CODES[e.code] ? e.code : e && e.name === 'QuotaExceededError' ? 'E114' : fallback || 'E100');
+/** Kleines Code-Schildchen für Meldungen */
+const errBadge = code => h('span', { class: 'err-code', title: ERROR_CODES[code] || '' }, 'Fehlercode ' + code);
+
+function showError(title, details, hint, code) {
+  code = logError(code || 'E100', title + (details ? ' – ' + details : ''));
   document.querySelectorAll('.err-dialog').forEach(d => d.remove());
   const pre = details ? h('pre', { class: 'err-details' }, details) : null;
-  const copy = details ? h('button', { class: 'btn small', onclick: async () => {
-    const text = `${title}\n${details}\n\n${navigator.userAgent}\n${location.href}`;
+  const copy = h('button', { class: 'btn small', onclick: async () => {
+    const text = `Fehlercode ${code}: ${title}\n${details || ''}\n\nVersion ${APP_VERSION}\n${navigator.userAgent}\n${location.href}`;
     try { await navigator.clipboard.writeText(text); toast('Kopiert'); }
-    catch { const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Text markiert – jetzt kopieren'); }
-  } }, 'Fehlertext kopieren') : null;
+    catch { if (pre) { const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Text markiert – jetzt kopieren'); } }
+  } }, 'Fehlertext kopieren');
   const close = () => el.remove();
   const el = h('div', { class: 'err-dialog', role: 'alertdialog', 'aria-modal': 'true' },
     h('div', { class: 'card err-box' },
       h('h2', {}, '⚠️ ' + title),
+      errBadge(code),
       hint ? h('p', {}, hint) : null,
       pre,
       h('div', { class: 'err-actions' }, copy, h('a', { class: 'btn small ghost', href: appBase() + 'check.html' }, 'Systemcheck'), h('button', { class: 'btn primary', onclick: close }, 'OK'))));
   el.addEventListener('click', e => { if (e.target === el) close(); });
   document.body.append(el);
+}
+
+/** Fehler als Hinweis unten (bleibt länger stehen als ein normaler Hinweis und wird gemerkt) */
+function errorToast(code, msg) {
+  code = logError(code, msg);
+  toast(msg + ' · Fehlercode ' + code, 9000);
 }
 
 // Unerwartete Fehler sichtbar machen statt stillschweigend zu scheitern
@@ -992,9 +1055,9 @@ function showError(title, details, hint) {
     const text = String(msg || 'Unbekannter Fehler');
     if (text === last || /ResizeObserver|Script error\.?$/i.test(text)) return;
     last = text;
-    if (!document.body) return;
+    if (!document.body) { logError('E100', text); return; }
     showError('Etwas ist schiefgelaufen', text + (stack ? '\n\n' + String(stack).split('\n').slice(0, 4).join('\n') : ''),
-      'Bitte die Seite neu laden. Falls es wieder passiert, den Fehlertext kopieren und weitergeben.');
+      'Bitte die Seite neu laden. Falls es wieder passiert, schick mir den Fehlercode (oder kopiere den Fehlertext).', 'E100');
   };
   window.addEventListener('error', e => { if (e.error || e.message) report(e.message, e.error && e.error.stack); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason; report(r && r.message ? r.message : r, r && r.stack); });

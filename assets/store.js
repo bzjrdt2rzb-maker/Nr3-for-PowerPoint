@@ -14,37 +14,60 @@ const Store = (() => {
   let dbPromise = null;
   const channel = 'BroadcastChannel' in window ? new BroadcastChannel('nr3') : null;
 
+  // Fehler mit Fehlercode (siehe ERROR_CODES in common.js)
+  const coded = (code, msg, name) => Object.assign(new Error(msg), { code }, name ? { name } : {});
+  const wrapErr = (e, code, msg) => coded(e && e.name === 'QuotaExceededError' ? 'E114' : code, (e && e.message) || msg, e && e.name);
+  const HANG = 'Der Browser-Speicher antwortet nicht. Vermutlich hält ein anderes Nr3-Fenster ihn noch fest – bitte andere Nr3-Fenster/Tabs schließen und diese Seite neu laden.';
+
   function db() {
     if (!dbPromise) {
       dbPromise = new Promise((resolve, reject) => {
-        if (!window.indexedDB) { reject(new Error('Dieser Browser erlaubt keinen Speicher für Webseiten (privater Modus oder Einstellungen). Bitte in einem normalen Browserfenster öffnen.')); return; }
+        if (!window.indexedDB) { reject(coded('E110', 'Dieser Browser erlaubt keinen Speicher für Webseiten (privater Modus oder Einstellungen). Bitte in einem normalen Browserfenster öffnen.')); return; }
         let req;
-        try { req = indexedDB.open('nr3', 1); } catch (e) { reject(new Error('Browser-Speicher nicht verfügbar: ' + e.message)); return; }
-        req.onblocked = () => reject(new Error('Der Browser-Speicher ist gerade blockiert. Bitte andere Nr3-Tabs schließen und neu laden.'));
+        try { req = indexedDB.open('nr3', 1); } catch (e) { reject(coded('E110', 'Browser-Speicher nicht verfügbar: ' + e.message)); return; }
+        // Safari hängt hier gelegentlich ohne jede Rückmeldung – dann nicht ewig warten
+        const dog = setTimeout(() => reject(coded('E112', HANG)), 10000);
+        req.onblocked = () => { clearTimeout(dog); reject(coded('E111', 'Der Browser-Speicher ist gerade blockiert. Bitte andere Nr3-Tabs schließen und neu laden.')); };
         req.onupgradeneeded = () => {
           const d = req.result;
           d.createObjectStore('presentations', { keyPath: 'id' });
           d.createObjectStore('live', { keyPath: 'id' });
           d.createObjectStore('images', { keyPath: 'ref' });
         };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(new Error('Browser-Speicher nicht verfügbar (privates Fenster?). ' + ((req.error && req.error.message) || '')));
+        req.onsuccess = () => {
+          clearTimeout(dog);
+          const d = req.result;
+          // Verbindung verloren (z. B. iPad nach Standby) → beim nächsten Zugriff neu öffnen
+          d.onclose = () => { dbPromise = null; };
+          d.onversionchange = () => { try { d.close(); } catch { /* egal */ } dbPromise = null; };
+          resolve(d);
+        };
+        req.onerror = () => { clearTimeout(dog); reject(coded('E110', 'Browser-Speicher nicht verfügbar (privates Fenster?). ' + ((req.error && req.error.message) || ''))); };
       });
       dbPromise.catch(() => { dbPromise = null; });
     }
     return dbPromise;
   }
 
-  async function tx(store, mode, fn) {
+  async function tx(store, mode, fn, retried) {
     const d = await db();
+    let t;
+    try { t = d.transaction(store, mode); } catch (e) {
+      // Verbindung inzwischen geschlossen: einmal neu öffnen
+      dbPromise = null;
+      if (!retried) return tx(store, mode, fn, true);
+      throw coded('E110', 'Browser-Speicher nicht verfügbar: ' + e.message);
+    }
     return new Promise((resolve, reject) => {
-      const t = d.transaction(store, mode);
+      let result, done = false;
+      const finish = (f, v) => { if (!done) { done = true; clearTimeout(dog); f(v); } };
+      // Hängt ein Vorgang (z. B. weil eine gerade verlassene Seite ihn festhält), nicht ewig warten
+      const dog = setTimeout(() => finish(reject, coded('E112', HANG)), 15000);
       const s = t.objectStore(store);
-      let result;
-      Promise.resolve(fn(s)).then(r => { result = r; });
-      t.oncomplete = () => resolve(result);
-      t.onerror = () => reject(t.error);
-      t.onabort = () => reject(t.error || new Error('Speichern fehlgeschlagen (Speicher voll?)'));
+      Promise.resolve(fn(s)).then(r => { result = r; }, () => { /* meldet onerror */ });
+      t.oncomplete = () => finish(resolve, result);
+      t.onerror = () => finish(reject, wrapErr(t.error, 'E113', 'Speichern fehlgeschlagen'));
+      t.onabort = () => finish(reject, wrapErr(t.error, 'E113', 'Speichern fehlgeschlagen (Speicher voll?)'));
     });
   }
   const req = r => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });

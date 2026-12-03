@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-03c">
+<meta name="nr3-version" content="2026-12-03d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Systemcheck</title>
 <link rel="icon" href="assets/favicon.svg">
@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nr3">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-03c">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-03d">
 <style>
   main { max-width: 720px; margin: 0 auto; padding: 24px 16px 60px; }
   h1 { font-size: 22px; margin-bottom: 6px; }
@@ -24,6 +24,11 @@
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .file-test { padding: 16px; margin-top: 18px; }
   .file-test h2 { font-size: 16px; margin-bottom: 6px; }
+  .elog { border-top: 1px solid var(--border); padding: 8px 0; font-size: 13px; }
+  .elog .err-code { margin: 0 8px 0 0; font-size: 12px; padding: 1px 8px; }
+  .elog .when { color: var(--muted); }
+  .elog .what { font-weight: 600; }
+  .elog .det { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 3px; max-height: 7.5em; overflow: auto; }
 </style>
 </head>
 <body>
@@ -36,6 +41,15 @@
     <button class="btn" id="again">Erneut prüfen</button>
     <button class="btn primary" id="copy">Ergebnis kopieren</button>
   </div>
+  <div class="card file-test" id="errBox">
+    <h2>Letzte Fehler auf diesem Gerät</h2>
+    <p class="hint">Jede Fehlermeldung hat einen Code (z. B. E112). Gib den Code einfach weiter – hier stehen auch Meldungen, die schnell wieder verschwunden sind.</p>
+    <div id="errList"></div>
+    <div class="actions" style="margin-top:10px">
+      <button class="btn small" id="errCopy">Fehlerliste kopieren</button>
+      <button class="btn small ghost" id="errClear">Liste leeren</button>
+    </div>
+  </div>
   <div class="card file-test">
     <h2>Datei testen</h2>
     <p class="hint">Wähle deine PowerPoint (.pptx) oder PDF aus. Sie wird nur geprüft, nicht gespeichert.</p>
@@ -43,13 +57,13 @@
     <input type="file" id="file" hidden>
   </div>
 </main>
-<script src="vendor/fflate.min.js?v=2026-12-03c"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-03c"></script>
-<script src="assets/common.js?v=2026-12-03c"></script>
-<script src="assets/canvas.js?v=2026-12-03c"></script>
-<script src="assets/store.js?v=2026-12-03c"></script>
-<script src="assets/pptx.js?v=2026-12-03c"></script>
-<script src="assets/import.js?v=2026-12-03c"></script>
+<script src="vendor/fflate.min.js?v=2026-12-03d"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-03d"></script>
+<script src="assets/common.js?v=2026-12-03d"></script>
+<script src="assets/canvas.js?v=2026-12-03d"></script>
+<script src="assets/store.js?v=2026-12-03d"></script>
+<script src="assets/pptx.js?v=2026-12-03d"></script>
+<script src="assets/import.js?v=2026-12-03d"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -183,9 +197,30 @@ async function gatherIce() {
   return types;
 }
 
+// Fehlerprotokoll (siehe logError in common.js)
+const fmtTime = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const errText = e => `${e.code} · ${fmtTime(e.t)} · ${e.page} · v${e.v}\n${ERROR_CODES[e.code] || ''}${e.detail ? '\n' + e.detail : ''}`;
+function renderErrors() {
+  const list = errorLog().slice().reverse();
+  const box = $('errList');
+  box.innerHTML = '';
+  if (!list.length) { box.append(h('p', { class: 'hint' }, 'Keine Fehler gespeichert. 👍')); return; }
+  for (const e of list) box.append(h('div', { class: 'elog' },
+    h('div', {}, h('span', { class: 'err-code' }, e.code), h('span', { class: 'what' }, ERROR_CODES[e.code] || ''), ' ', h('span', { class: 'when' }, `· ${fmtTime(e.t)} · ${e.page}`)),
+    e.detail ? h('div', { class: 'det' }, e.detail) : null));
+}
+$('errCopy').onclick = async () => {
+  const text = 'Nr3 Fehlerliste (Version ' + APP_VERSION + ')\n\n' + errorLog().slice().reverse().map(errText).join('\n\n');
+  try { await navigator.clipboard.writeText(text); toast('Kopiert'); } catch { showError('Fehlerliste', text, null, 'E100'); }
+};
+$('errClear').onclick = () => { if (confirm('Fehlerliste leeren?')) { try { localStorage.removeItem(ERROR_LOG_KEY); } catch { /* egal */ } renderErrors(); } };
+renderErrors();
+
 $('again').onclick = run;
 $('copy').onclick = async () => {
-  const text = 'Nr3 Systemcheck\n' + results.map(r => `${r.status === 'ok' ? 'OK' : r.status.toUpperCase()} – ${r.title}: ${r.detail}`).join('\n');
+  const errs = errorLog().slice(-10).reverse();
+  const text = 'Nr3 Systemcheck (Version ' + APP_VERSION + ')\n' + results.map(r => `${r.status === 'ok' ? 'OK' : r.status.toUpperCase()} – ${r.title}: ${r.detail}`).join('\n')
+    + (errs.length ? '\n\nLetzte Fehler:\n' + errs.map(errText).join('\n\n') : '');
   try { await navigator.clipboard.writeText(text); toast('Kopiert'); } catch { showError('Ergebnis', text); }
 };
 

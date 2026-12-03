@@ -146,6 +146,40 @@ Alles geht auch ohne Tastatur:
 - Probleme mit einer Datei oder der Verbindung? → **Systemcheck** (`check.html`)
 - Alte `.ppt`-Dateien bitte in PowerPoint als `.pptx` oder PDF speichern.
 
+## Fehlercodes
+
+Jede Fehlermeldung zeigt einen **Fehlercode** (z. B. `E112`). Den Code einfach weitergeben – mehr braucht es
+meist nicht. Alle Fehler werden auf dem Gerät gespeichert; im **Systemcheck** (`check.html`) stehen unter
+„Letzte Fehler auf diesem Gerät“ auch Meldungen, die schnell wieder verschwunden sind.
+
+| Code | Bedeutung | Was hilft |
+|---|---|---|
+| `E100` | Unerwarteter Programmfehler | Seite neu laden; Code + Fehlertext weitergeben |
+| `E110` | Browser-Speicher nicht verfügbar (privates Fenster?) | Kein privates Fenster verwenden; Website-Daten erlauben |
+| `E111` | Browser-Speicher blockiert (anderes Nr3-Fenster) | Andere Nr3-Tabs/-Fenster schließen, neu laden |
+| `E112` | Browser-Speicher antwortet nicht | Andere Nr3-Tabs/-Fenster schließen, Seite neu laden (notfalls Safari/App ganz schließen) |
+| `E113` | Speichern fehlgeschlagen | Nochmal versuchen; Speicherplatz prüfen |
+| `E114` | Browser-Speicher voll | Alte Präsentationen löschen |
+| `E120` | Präsentation nicht gefunden | Präsentation wurde gelöscht oder liegt in einem anderen Browser/der Home-Bildschirm-App |
+| `E121` | Präsentation konnte nicht geladen werden | Seite neu laden |
+| `E130` | Import fehlgeschlagen | Datei als .pptx oder PDF speichern und erneut versuchen |
+| `E131` | Datei konnte nicht übernommen werden | Datei als .pptx oder PDF speichern und erneut versuchen |
+| `E132` | Bild konnte nicht übernommen werden | Anderes Bildformat (PNG/JPG) versuchen |
+| `E133` | Gesicherte Datei konnte nicht geöffnet werden | Nur .nr3-Sicherungsdateien öffnen |
+| `E140` | Präsentation konnte nicht angelegt werden | Speicher prüfen (E110–E114), neu laden |
+| `E141` | Einladung nicht möglich | Seite neu laden |
+| `E200` | Präsentation: Vermittlung nicht erreichbar | Internet prüfen; versucht es automatisch erneut |
+| `E201` | Präsentation: Verbindung zur Vermittlung unterbrochen | Läuft von selbst weiter; bestehende Teilnehmende bleiben verbunden |
+| `E210` | Präsentation: Handy mit alter Mitmach-Seite | Auf dem Handy Seite schließen, QR-Code neu scannen |
+| `E211` | Präsentation: Handy konnte nicht verbinden (auch nicht über den Ausweichweg) | Auf dem Handy „Details für die Fehlersuche“ (Screenshot) und Systemcheck |
+| `E300` | Handy: Vermittlung nicht erreichbar | Internet am Handy prüfen; mobile Daten statt WLAN probieren |
+| `E301` | Handy: Raum nicht geöffnet | Läuft die Präsentation? Code richtig? |
+| `E302` | Handy: Raum gefunden, Netzwerk lässt keine Verbindung zu | Präsentation neu laden; mobile Daten statt WLAN probieren |
+| `E303` | Handy: Verbindung fehlgeschlagen | „Nochmal versuchen“; Details-Screenshot weitergeben |
+| `E304` | Handy: Verbindung zur Präsentation unterbrochen | Verbindet sich automatisch neu |
+| `E310` | Fernbedienung: Präsentation nicht erreichbar | Läuft die Präsentation? Versucht es automatisch erneut |
+| `E311` | Fernbedienung: Zugang verweigert | Fernbedienung in der Präsentation über „🎤 Moderator“ neu öffnen |
+
 ## Technik
 
 Reine statische Webseite (GitHub Pages), kein Server:

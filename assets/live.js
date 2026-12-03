@@ -371,9 +371,10 @@ class LiveRoom {
   }
 
   changed(save = true) {
+    if (this.stopped) return;
     if (save) {
       clearTimeout(this.saveTimer);
-      this.saveTimer = setTimeout(() => Store.saveLive(this.live).catch(e => console.error(e)), 400);
+      this.saveTimer = setTimeout(() => { this.saveTimer = null; Store.saveLive(this.live).catch(e => errorToast(codeOf(e, 'E113'), 'Ergebnisse konnten nicht gespeichert werden')); }, 400);
     }
     this.onChange(this.view());
     if (!this.bcTimer) {
@@ -458,7 +459,10 @@ class LiveRoom {
   // fasst selbst zusammen und teilt dann
   send(conn, msg) { try { if (conn.open) { if (conn.relay) conn.send(msg); else sendParts(m => conn.send(m), msg); } } catch { /* egal */ } }
 
-  setStatus(status, text) { this.status = status; this.statusText = text; this.onChange(this.view()); }
+  setStatus(status, text) {
+    if (status === 'error' || status === 'reconnecting') logError(status === 'error' ? 'E200' : 'E201', text);
+    this.status = status; this.statusText = text; this.onChange(this.view());
+  }
 
   start(attempt = 0) {
     if (!window.Peer) { this.setStatus('error', 'Live-Verbindung nicht verfügbar (Bibliothek nicht geladen).'); return; }
@@ -526,7 +530,10 @@ class LiveRoom {
         this.conns.delete(conn);
         // Ohne Versionsangabe = alte Mitmach-Seite (kennt den Ausweichweg noch nicht)
         const fresh = conn.metadata && typeof conn.metadata.v === 'string';
-        if (!(this.hub && this.hub.has(conn.peer))) (fresh ? this.failedPeers : this.stalePeers).add(conn.peer);
+        if (!(this.hub && this.hub.has(conn.peer))) {
+          (fresh ? this.failedPeers : this.stalePeers).add(conn.peer);
+          logError(fresh ? 'E211' : 'E210', fresh ? 'Handy-Version ' + conn.metadata.v : 'Handy ohne Versionsangabe');
+        }
         this.onChange(this.view());
       };
       const t = setTimeout(failed, 20000);
@@ -577,11 +584,21 @@ class LiveRoom {
     conn.on('error', drop);
   }
 
+  /** Raum schließen. Speichert nur, wenn noch etwas offen ist – ein Speichervorgang, der beim Verlassen
+   *  der Seite noch läuft, kann in Safari den Speicher für die nächste Seite blockieren. */
   stop() {
-    clearTimeout(this.saveTimer);
-    Store.saveLive(this.live);
-    if (this.hub) { this.hub.destroy(); this.hub = null; }
-    if (this.peer) { try { this.peer.destroy(); } catch { /* egal */ } this.peer = null; }
+    if (this.stopped) return this.stopping;
+    this.stopped = true;
+    clearTimeout(this.quizTimer); clearTimeout(this.bcTimer); clearTimeout(this.modTimer);
+    const dirty = !!this.saveTimer;
+    clearTimeout(this.saveTimer); this.saveTimer = null;
+    // erst abmelden, dann zerstören – sonst meldet die Seite kurz „Verbindung unterbrochen“
+    const peer = this.peer, hub = this.hub;
+    this.peer = null; this.hub = null;
+    if (hub) hub.destroy();
+    if (peer) { try { peer.destroy(); } catch { /* egal */ } }
+    this.stopping = dirty ? Store.saveLive(this.live).catch(e => logError(codeOf(e, 'E113'), 'Live-Ergebnisse speichern: ' + e.message)) : Promise.resolve();
+    return this.stopping;
   }
 }
 

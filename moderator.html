@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-03c">
+<meta name="nr3-version" content="2026-12-03d">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14161c">
 <title>Nr3 – Moderator</title>
@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nr3">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-03c">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-03d">
 <style>
   html, body { min-height: 100%; }
   body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; touch-action: manipulation; }
@@ -96,11 +96,11 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-03c"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-03c"></script>
-<script src="assets/common.js?v=2026-12-03c"></script>
-<script src="assets/canvas.js?v=2026-12-03c"></script>
-<script src="assets/store.js?v=2026-12-03c"></script>
+<script src="vendor/qrcode.js?v=2026-12-03d"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-03d"></script>
+<script src="assets/common.js?v=2026-12-03d"></script>
+<script src="assets/canvas.js?v=2026-12-03d"></script>
+<script src="assets/store.js?v=2026-12-03d"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -328,7 +328,7 @@ function onMsg(m) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'mod') { state = m; $('dot').classList.remove('off'); render(); }
   else if (m.t === 'slides') { slideList = Array.isArray(m.list) ? m.list : []; }
-  else if (m.t === 'denied') { waitScreen('🔑', 'Zugang verweigert', 'Der Link zur Fernbedienung ist ungültig. Bitte in der Präsentation über „🎤 Moderator“ neu öffnen.'); }
+  else if (m.t === 'denied') { waitScreen('🔑', 'Zugang verweigert', 'Der Link zur Fernbedienung ist ungültig. Bitte in der Präsentation über „🎤 Moderator“ neu öffnen. (Fehlercode ' + logError('E311', 'Raum ' + remoteCode) + ')'); }
 }
 
 // ---------------- Verbindung: gleiches Gerät ----------------
@@ -377,7 +377,8 @@ function startRemote() {
   const again = (why) => {
     if (peer !== p) return;
     $('dot').classList.add('off');
-    if (!state) waitScreen('🔍', 'Präsentation nicht erreichbar', why + ' Neuer Versuch in wenigen Sekunden …',
+    const ecode = logError('E310', 'Raum ' + remoteCode + ': ' + why);
+    if (!state) waitScreen('🔍', 'Präsentation nicht erreichbar', why + ' Neuer Versuch in wenigen Sekunden … (Fehlercode ' + ecode + ')',
       h('button', { class: 'btn primary big-btn', style: { marginTop: '12px' }, onclick: startRemote }, 'Jetzt nochmal versuchen'));
     retryTimer = setTimeout(startRemote, 4000);
   };

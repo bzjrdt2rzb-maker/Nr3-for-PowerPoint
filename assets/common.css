@@ -231,6 +231,7 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 .err-box { width: min(560px, 100%); padding: 22px 24px; max-height: calc(100vh - 32px); overflow: auto; }
 .err-box h2 { font-size: 18px; margin-bottom: 10px; }
 .err-box p { margin: 0 0 10px; color: var(--muted); }
+.err-code { display: inline-block; margin: 0 0 12px; padding: 3px 10px; border-radius: 999px; background: #fff0f0; color: #c92a2a; border: 1px solid #ffc9c9; font: 600 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; }
 .err-details { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font-size: 13px; max-height: 40vh; overflow: auto; margin: 0 0 14px; }
 .err-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 

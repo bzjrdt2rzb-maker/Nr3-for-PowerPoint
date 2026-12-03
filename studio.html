@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-03c">
+<meta name="nr3-version" content="2026-12-03d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Studio</title>
 <link rel="icon" href="assets/favicon.svg">
@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nr3">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-03c">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-03d">
 <style>
   header.top { display: flex; align-items: center; gap: 16px; padding: 18px 28px; border-bottom: 1px solid var(--border); background: var(--surface); }
   header.top .logo { font-weight: 800; font-size: 20px; letter-spacing: -.02em; }
@@ -73,14 +73,14 @@
     <p class="hint">Alles läuft in deinem Browser. Teilnehmende verbinden sich direkt mit dem Präsentations-Fenster; ein öffentlicher Vermittlungsdienst (PeerJS) hilft nur beim Verbindungsaufbau.</p>
   </div>
 </main>
-<script src="vendor/qrcode.js?v=2026-12-03c"></script>
-<script src="assets/common.js?v=2026-12-03c"></script>
-<script src="assets/canvas.js?v=2026-12-03c"></script>
-<script src="assets/store.js?v=2026-12-03c"></script>
-<script src="vendor/fflate.min.js?v=2026-12-03c"></script>
-<script src="assets/pptx.js?v=2026-12-03c"></script>
-<script src="assets/import.js?v=2026-12-03c"></script>
-<script src="assets/live.js?v=2026-12-03c"></script>
+<script src="vendor/qrcode.js?v=2026-12-03d"></script>
+<script src="assets/common.js?v=2026-12-03d"></script>
+<script src="assets/canvas.js?v=2026-12-03d"></script>
+<script src="assets/store.js?v=2026-12-03d"></script>
+<script src="vendor/fflate.min.js?v=2026-12-03d"></script>
+<script src="assets/pptx.js?v=2026-12-03d"></script>
+<script src="assets/import.js?v=2026-12-03d"></script>
+<script src="assets/live.js?v=2026-12-03d"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -121,7 +121,7 @@ async function load() {
 
 async function invite(p) {
   try { inviteDialog({ code: await Store.ensureRoomCode(p.id), title: p.title }); }
-  catch (e) { showError('Einladung nicht möglich', describeError(e)); }
+  catch (e) { showError('Einladung nicht möglich', describeError(e), null, codeOf(e, 'E141')); }
 }
 
 async function create() {
@@ -130,7 +130,7 @@ async function create() {
   try {
     const p = await Store.create(title);
     location.href = 'editor.html?id=' + p.id;
-  } catch (e) { showError('Die Präsentation konnte nicht angelegt werden', describeError(e)); }
+  } catch (e) { showError('Die Präsentation konnte nicht angelegt werden', describeError(e), null, codeOf(e, 'E140')); }
 }
 async function duplicate(p) { await Store.duplicate(p.id); toast('Kopie erstellt'); load(); }
 async function remove(p) {
@@ -197,7 +197,7 @@ $('pptFile').addEventListener('change', async e => {
 $('nr3File').addEventListener('change', async e => {
   const input = e.target, f = input.files[0];
   if (!f) return;
-  try { const p = await Store.importFile(f); toast('Geöffnet: ' + p.title); load(); } catch (err) { showError('Datei konnte nicht geöffnet werden', describeError(err)); }
+  try { const p = await Store.importFile(f); toast('Geöffnet: ' + p.title); load(); } catch (err) { showError('Datei konnte nicht geöffnet werden', describeError(err), null, codeOf(err, 'E133')); }
   input.value = '';
 });
 
@@ -213,7 +213,7 @@ async function openFiles(files) {
     if (!r.slides.length) {
       overlay.close();
       showError('Die Datei konnte nicht übernommen werden', importErrorText(r) || 'Keine Folien gefunden.',
-        'Tipp: In PowerPoint „Datei → Speichern unter → PDF“ wählen und die PDF öffnen – das klappt auf allen Geräten am zuverlässigsten.');
+        'Tipp: In PowerPoint „Datei → Speichern unter → PDF“ wählen und die PDF öffnen – das klappt auf allen Geräten am zuverlässigsten.', 'E131');
       return;
     }
     if (r.errors.length) r.warnings.push('Nicht übernommen: ' + r.errors.map(e => `${e.file} (${e.message})`).join('; '));
@@ -227,7 +227,7 @@ async function openFiles(files) {
   } catch (e) {
     overlay.close();
     if (e && e.name === 'AbortError') { toast('Abgebrochen'); return; }
-    showError('Die Präsentation konnte nicht angelegt werden', describeError(e));
+    showError('Die Präsentation konnte nicht angelegt werden', describeError(e), null, codeOf(e, 'E140'));
   }
 }
 
@@ -244,7 +244,7 @@ document.addEventListener('drop', e => {
 });
 
 if (Store.channel) Store.channel.addEventListener('message', () => load());
-load().catch(e => showError('Der Browser-Speicher ist nicht verfügbar', describeError(e), 'Nr3 speichert Präsentationen im Browser. Bitte kein privates Fenster verwenden.'));
+load().catch(e => showError('Der Browser-Speicher ist nicht verfügbar', describeError(e), 'Nr3 speichert Präsentationen im Browser. Bitte kein privates Fenster verwenden.', codeOf(e, 'E110')));
 </script>
 </body>
 </html>
