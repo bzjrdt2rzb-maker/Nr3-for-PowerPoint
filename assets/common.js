@@ -3,7 +3,7 @@
 
 // Versionsprüfung: Seite und Programmdateien müssen zusammenpassen (sonst einmal neu laden,
 // z. B. wenn der Browser noch alte Dateien zwischengespeichert hat)
-const APP_VERSION = '2026-12-03b';
+const APP_VERSION = '2026-12-03c';
 (() => {
   const meta = document.querySelector('meta[name="nr3-version"]');
   const pageVersion = meta && meta.content;
@@ -51,16 +51,24 @@ const peerOptions = () => Object.assign({ debug: 0, config: { iceServers: ICE_SE
 // Ausweichweg („Relais“): Lässt das Netzwerk keine direkte Verbindung zu (Mobilfunk mit geteilten
 // Adressen, strenge Firewalls, gesperrte TURN-Server), laufen die kleinen Live-Nachrichten über die
 // ohnehin bestehende Verbindung zur Vermittlung. Der PeerJS-Server leitet Signalisierungs-Nachrichten
-// unverändert an die Ziel-ID weiter; den Absender setzt der Server selbst – er ist nicht fälschbar.
-// PeerJS selbst ignoriert diese Nachrichten (keine connectionId).
+// an die Ziel-ID weiter; den Absender setzt der Server selbst – er ist nicht fälschbar.
+// Wichtig (am echten Server 0.peerjs.com geprüft): Er prüft die Form jeder Nachricht und trennt die
+// Verbindung bei allem, was nicht wie ein echter ICE-Kandidat aussieht oder größer als ~20 kB ist.
+// Deshalb: Form eines Kandidaten (Zusatzfelder werden durchgereicht) und große Nachrichten in Teilen.
 // ---------------------------------------------------------------------------
 const RELAY_TAG = 'nr3r';
+const RELAY_CID = 'nr3relay'; // eigene Verbindungs-ID – gehört zu keiner echten PeerJS-Verbindung
 const RELAY_GAP = 400; // Zustands-Updates über den Ausweichweg höchstens ~2–3 pro Sekunde
 function relaySend(peer, dst, payload) {
   const s = peer && peer.socket;
   if (!s || peer.destroyed || peer.disconnected) return false;
-  try { s.send({ type: 'CANDIDATE', dst, payload: Object.assign({ [RELAY_TAG]: 1 }, payload) }); return true; } catch { return false; }
+  const body = Object.assign({}, payload, {
+    candidate: { candidate: '', sdpMid: '0', sdpMLineIndex: 0 }, type: 'data', connectionId: RELAY_CID, [RELAY_TAG]: 1,
+  });
+  try { s.send({ type: 'CANDIDATE', dst, payload: body }); return true; } catch { return false; }
 }
+/** Daten über den Ausweichweg – große Nachrichten in Teilen */
+function relayData(peer, dst, msg) { sendParts(m => relaySend(peer, dst, { k: 'd', m }), msg); }
 /** Relais-Nachrichten empfangen: fn(payload, absenderId). „expire“ = Ziel war nicht (mehr) erreichbar. */
 function relayListen(peer, fn) {
   const s = peer && peer.socket;
@@ -68,10 +76,44 @@ function relayListen(peer, fn) {
   const handler = m => {
     if (!m || typeof m.src !== 'string') return;
     if (m.type === 'EXPIRE') fn({ k: 'expire' }, m.src);
-    else if (m.type === 'CANDIDATE' && m.payload && m.payload[RELAY_TAG] === 1) fn(m.payload, m.src);
+    else if (m.type === 'CANDIDATE' && m.payload && m.payload[RELAY_TAG] === 1) {
+      // PeerJS hebt Kandidaten ohne passende Verbindung auf – unsere nicht aufheben (Speicher)
+      try { if (peer._lostMessages) peer._lostMessages.delete(RELAY_CID); } catch { /* egal */ }
+      fn(m.payload, m.src);
+    }
   };
   s.on('message', handler);
   return () => { try { s.off('message', handler); } catch { /* egal */ } };
+}
+
+// Große Nachrichten in Teilen senden: Die direkte Verbindung (PeerJS/JSON) verwirft alles ab ~16 kB,
+// die Vermittlung trennt ab ~20 kB. 5000 Zeichen bleiben auch mit Umlauten/Emojis sicher darunter.
+const PART_SIZE = 5000;
+function sendParts(sendFn, msg) {
+  const s = JSON.stringify(msg);
+  if (s.length <= PART_SIZE) { sendFn(msg); return; }
+  const id = newSlideId(), n = Math.ceil(s.length / PART_SIZE);
+  for (let i = 0; i < n; i++) sendFn({ t: '_part', id, i, n, d: s.slice(i * PART_SIZE, (i + 1) * PART_SIZE) });
+}
+/** Teile wieder zusammensetzen: gibt die ganze Nachricht zurück, null solange noch Teile fehlen */
+function partJoiner() {
+  const open = new Map();
+  return msg => {
+    if (!msg || msg.t !== '_part') return msg;
+    const { id, i, n, d } = msg;
+    if (typeof id !== 'string' || typeof d !== 'string' || !(n > 0 && n <= 400) || !(i >= 0 && i < n)) return null;
+    let e = open.get(id);
+    if (!e) {
+      const now = Date.now();
+      for (const [k, v] of open) if (now - v.t > 60000) open.delete(k);
+      e = { n, got: 0, d: [], t: now };
+      open.set(id, e);
+    }
+    if (e.d[i] == null) { e.d[i] = d; e.got++; }
+    if (e.got < e.n) return null;
+    open.delete(id);
+    try { return JSON.parse(e.d.join('')); } catch { return null; }
+  };
 }
 
 /** Präsentations-Seite: nimmt Verbindungen über den Ausweichweg an (wie peer.on('connection')). */
@@ -126,14 +168,14 @@ class RelayConn {
       // Zustand: nur der neueste zählt – zusammenfassen, um die Vermittlung zu schonen
       this.pending[msg.t] = msg;
       if (!this.timer) this.timer = setTimeout(() => this.flush(), Math.max(0, this.lastFlush + RELAY_GAP - Date.now()));
-    } else relaySend(this.hub.peer, this.peer, { k: 'd', m: msg });
+    } else relayData(this.hub.peer, this.peer, msg);
   }
   flush() {
     this.timer = null;
     this.lastFlush = Date.now();
     const list = Object.values(this.pending);
     this.pending = {};
-    for (const m of list) relaySend(this.hub.peer, this.peer, { k: 'd', m });
+    for (const m of list) relayData(this.hub.peer, this.peer, m);
   }
   close() { if (this.open) relaySend(this.hub.peer, this.peer, { k: 'bye' }); this.end(); }
   end() {
@@ -156,6 +198,7 @@ function roomLink(peer, hostId, opts = {}) {
   const handlers = {};
   const emit = (ev, ...a) => { for (const fn of handlers[ev] || []) { try { fn(...a); } catch (e) { console.error(e); } } };
   const sid = newSlideId();
+  const join = partJoiner(); // große Nachrichten der Präsentation kommen in Teilen
   let ended = false, relayState = null, synTries = 0, synTimer = null, pingTimer = null, lastHeard = 0, unlisten = null, relayAnswered = false;
   // Version mitschicken: so erkennt die Präsentation Handys mit veralteter Seite (ohne Ausweichweg)
   const direct = peer.connect(hostId, { serialization: 'json', reliable: true, metadata: { v: APP_VERSION } });
@@ -166,8 +209,8 @@ function roomLink(peer, hostId, opts = {}) {
     get iceState() { return direct.peerConnection ? direct.peerConnection.iceConnectionState : 'unbekannt'; },
     on(ev, fn) { (handlers[ev] = handlers[ev] || []).push(fn); return L; },
     send(msg) {
-      if (L.via === 'direct') { if (direct.open) direct.send(msg); }
-      else if (L.via === 'relay') relaySend(peer, hostId, { k: 'd', m: msg });
+      if (L.via === 'direct') { if (direct.open) sendParts(m => direct.send(m), msg); }
+      else if (L.via === 'relay') relayData(peer, hostId, msg);
     },
     close() { finish(false); },
   };
@@ -208,7 +251,7 @@ function roomLink(peer, hostId, opts = {}) {
         L.via = 'relay'; L.open = true;
         log('Verbunden über den Ausweichweg ✓');
         emit('open');
-      } else if (p.k === 'd' && L.via === 'relay') emit('data', p.m);
+      } else if (p.k === 'd' && L.via === 'relay') { const m = join(p.m); if (m) emit('data', m); }
       else if (p.k === 'bye' && relayState === 'open') lost('von der Präsentation beendet');
     });
     const syn = () => {
@@ -228,7 +271,7 @@ function roomLink(peer, hostId, opts = {}) {
     log('Direkt verbunden ✓');
     emit('open');
   });
-  direct.on('data', m => { if (L.via === 'direct') emit('data', m); });
+  direct.on('data', m => { if (L.via === 'direct' && (m = join(m))) emit('data', m); });
   direct.on('close', () => { if (L.via === 'direct') finish(true); else if (!L.open) startRelay('nicht zustande gekommen'); });
   direct.on('error', () => { if (L.via === 'direct') finish(true); });
   // Vermittlung weg: der Ausweichweg ist damit auch weg

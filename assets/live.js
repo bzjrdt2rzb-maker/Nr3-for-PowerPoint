@@ -454,7 +454,9 @@ class LiveRoom {
   }
 
   // ----- Netzwerk -----
-  send(conn, msg) { try { if (conn.open) conn.send(msg); } catch { /* egal */ } }
+  // große Nachrichten in Teilen (die direkte Verbindung verwirft sonst alles ab ~16 kB); der Ausweichweg
+  // fasst selbst zusammen und teilt dann
+  send(conn, msg) { try { if (conn.open) { if (conn.relay) conn.send(msg); else sendParts(m => conn.send(m), msg); } } catch { /* egal */ } }
 
   setStatus(status, text) { this.status = status; this.statusText = text; this.onChange(this.view()); }
 
