@@ -2,14 +2,14 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02j">
+<meta name="nr3-version" content="2026-12-03a">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#3b5bdb">
 <title>Mitmachen</title>
 <link rel="icon" href="assets/favicon.svg">
 <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Nr3">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02j">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-03a">
 <style>
   body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
   header { padding: 14px 18px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -109,8 +109,8 @@
 <footer>Anonym · Nr3 for PowerPoint</footer>
 <div class="reactbar" id="reactbar" hidden role="toolbar" aria-label="Reaktion senden"></div>
 
-<script src="vendor/peerjs.min.js?v=2026-12-02j"></script>
-<script src="assets/common.js?v=2026-12-02j"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-03a"></script>
+<script src="assets/common.js?v=2026-12-03a"></script>
 <script>
 'use strict';
 const main = document.getElementById('main');
@@ -131,7 +131,10 @@ const pid = getPid();
 let code = null, state = null, renderedKey = null, busy = false;
 // Umfrage-Modus: aktuell bearbeitete Frage und Rückruf nach einer Antwort
 let activeSlideId = null, afterAnswer = null, sStep = 0, sDone = false;
-let peer = null, conn = null, everConnected = false, retryTimer = null, reqId = 0;
+let peer = null, conn = null, link = null, everConnected = false, retryTimer = null, reqId = 0;
+// Hat für diesen Raum nur der Ausweichweg geklappt, beim Neuverbinden (auch nach Neuladen) gleich darüber starten
+let preferRelay = false;
+const relayKey = () => 'nr3-relay-' + code;
 const pending = new Map();
 
 const cleanCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -173,14 +176,16 @@ function leave() {
   clearTimeout(retryTimer);
   $('reactbar').hidden = true;
   document.body.classList.remove('has-reactbar');
-  const p = peer;
-  peer = null; conn = null;
+  const p = peer, l = link;
+  peer = null; conn = null; link = null;
+  if (l) l.close();
   if (p) { try { p.destroy(); } catch { /* egal */ } }
 }
 
 function start(c) {
   code = c;
   roomTries = 0;
+  try { preferRelay = sessionStorage.getItem(relayKey()) === '1'; } catch { preferRelay = false; }
   sStep = 0; sDone = false;
   loadStep();
   everConnected = false;
@@ -204,7 +209,7 @@ const FAIL = {
   room: { emoji: '🔍', title: 'Der Raum {code} ist gerade nicht geöffnet',
     tips: ['Läuft die Präsentation noch (▶ Präsentieren)?', 'Auf dem Präsentations-Gerät muss die Präsentation im Vordergrund geöffnet sein – nicht gesperrt oder im Hintergrund.', 'Stimmt der Code?'] },
   direct: { emoji: '🧱', title: 'Raum gefunden – aber das Netzwerk lässt keine Verbindung zu',
-    tips: ['Viele Firmen-WLANs trennen Geräte voneinander (Client-Isolation) und sperren die nötigen Verbindungen.', 'Probiere es mit mobilen Daten statt WLAN.', 'Falls es bei allen so ist: Die IT kann WebRTC/TURN (Port 3478 UDP/TCP) freigeben – Details im Systemcheck.'] },
+    tips: ['Lade auf dem Präsentations-Gerät die Präsentation einmal neu – dann ist die neueste Version mit Ausweichweg aktiv.', 'Probiere es mit mobilen Daten statt WLAN (oder umgekehrt).', 'Falls es bei allen so ist: Die IT kann WebRTC/TURN (Port 3478 UDP/TCP) freigeben – Details im Systemcheck.'] },
   other: { emoji: '⚠️', title: 'Verbindung fehlgeschlagen', tips: ['Bitte nochmal versuchen.'] },
 };
 
@@ -252,25 +257,24 @@ function connect() {
     brokerOk = true;
     clearTimeout(brokerTimer);
     note('Vermittlung erreicht, suche Raum ' + code);
-    const c = p.connect(PEER_PREFIX + code, { serialization: 'json', reliable: true });
-    // Raum gefunden, aber direkte Verbindung kommt nicht zustande?
+    // Erst direkt verbinden; klappt das nicht, automatisch über den Ausweichweg (Vermittlung)
+    const c = roomLink(p, PEER_PREFIX + code, { log: note, relayAfter: preferRelay ? 0 : 5000 });
+    link = c;
+    // Kommt gar keine Verbindung zustande?
     iceTimer = setTimeout(() => {
-      const pc = c.peerConnection;
-      const st = pc ? pc.iceConnectionState : 'unbekannt';
       // Hat die Präsentation geantwortet, gibt es den Raum – dann scheitert es an der Verbindung selbst
-      fail(pc && pc.remoteDescription ? 'direct' : 'room', 'ICE ' + st);
-    }, 20000);
-    c.on('iceStateChanged', st => {
-      note('Verbindungsaufbau: ' + st);
-      if (st === 'failed' && !opened) fail('direct', 'ICE failed');
-    });
+      fail(c.answered ? 'direct' : 'room', 'ICE ' + c.iceState);
+    }, 22000);
     c.on('open', () => {
       if (peer !== p) return;
       opened = true; everConnected = true; conn = c; roomTries = 0;
+      if (c.via === 'relay' && !preferRelay) { preferRelay = true; try { sessionStorage.setItem(relayKey(), '1'); } catch { /* egal */ } }
       clearTimeout(iceTimer);
-      note('Verbunden ✓');
       $('dot').classList.remove('off');
+      $('dot').title = c.via === 'relay' ? 'Verbunden (über den Ausweichweg)' : 'Verbunden';
+      // auch beim Wechsel auf die direkte Verbindung: neu anmelden
       c.send({ t: 'hello', pid, name: myName() || undefined });
+      updateReactbar();
     });
     c.on('data', onMessage);
     c.on('close', () => { if (peer === p && opened) { note('Verbindung beendet'); $('dot').classList.add('off'); retry(); } });
@@ -287,6 +291,11 @@ function connect() {
   });
   p.on('disconnected', () => { if (peer === p && !opened) { note('Vermittlung getrennt, verbinde neu'); try { p.reconnect(); } catch { /* egal */ } } });
 }
+
+// Seite verlassen: der Präsentation gleich Bescheid geben (beim Ausweichweg merkt sie es sonst erst nach ~1 min);
+// kommt die Seite aus dem Zwischenspeicher des Browsers zurück, neu verbinden
+addEventListener('pagehide', () => { if (link) link.close(); });
+addEventListener('pageshow', e => { if (e.persisted && code) start(code); });
 
 // Präsentation neu geladen oder kurz weg: automatisch wieder verbinden
 function retry() {

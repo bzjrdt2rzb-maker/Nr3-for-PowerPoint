@@ -232,7 +232,7 @@ class LiveRoom {
     this.onChange = onChange || (() => {});
     this.conns = new Map(); // conn -> { pid, tokens, last }
     this.status = 'connecting';
-    this.failedJoins = 0;
+    this.failedPeers = new Set(); // Handys, die den Raum gefunden haben, aber gar nicht verbinden konnten
     this.statusText = 'Raum wird geöffnet …';
     this.peer = null;
     this.saveTimer = null;
@@ -270,6 +270,8 @@ class LiveRoom {
   }
   slide() { return this.pres.slides[this.live.slideIndex] || null; }
   audience() { const s = new Set(); for (const c of this.conns.values()) if (c.pid) s.add(c.pid); return s.size; }
+  /** Wie viele Teilnehmende laufen über den Ausweichweg (Vermittlung statt direkt)? */
+  relayed() { const s = new Set(); for (const [conn, c] of this.conns) if (c.pid && conn.relay) s.add(c.pid); return s.size; }
 
   view() {
     const slide = this.slide();
@@ -280,7 +282,7 @@ class LiveRoom {
       revealed: !!(slide && this.live.reveal[slide.id]),
       results: aggregate(this.live, slide),
       audience: this.audience(),
-      status: this.status, statusText: this.statusText, failedJoins: this.failedJoins,
+      status: this.status, statusText: this.statusText, failedJoins: this.failedPeers.size, relayed: this.relayed(),
       board: slide && slide.type === 'leaderboard' ? this.boardTop() : null,
       survey: this.pres.surveyMode ? { released: !!this.live.released, locked: !!this.live.surveyLocked, participants: this.surveyParticipants(), questions: this.questions().length } : null,
     };
@@ -461,6 +463,8 @@ class LiveRoom {
     this.setStatus('connecting', attempt ? `Raum ${this.live.code} wird geöffnet … (Versuch ${attempt + 1})` : 'Raum wird geöffnet …');
     const peer = new window.Peer(PEER_PREFIX + this.live.code, peerOptions());
     this.peer = peer;
+    if (this.hub) this.hub.destroy();
+    this.hub = new RelayHub(peer, conn => { if (this.peer === peer) this.accept(conn); });
     let opened = false;
     peer.on('open', () => { opened = true; this.setStatus('open', ''); this.changed(false); });
     // iPad/Handy: nach Standby oder App-Wechsel die Vermittlung sofort wieder verbinden
@@ -497,18 +501,31 @@ class LiveRoom {
     if (this.peer) { const p = this.peer; this.peer = null; try { p.destroy(); } catch { /* egal */ } }
     for (const conn of this.conns.keys()) try { conn.close(); } catch { /* egal */ }
     this.conns.clear();
+    this.failedPeers.clear();
     this.start(0);
   }
 
   accept(conn) {
     const c = { pid: null, tokens: 10, last: Date.now() };
     this.conns.set(conn, c);
-    // Handy hat den Raum gefunden – kommt die direkte Verbindung zustande?
-    let counted = false;
-    const failed = () => { if (!counted && !conn.open) { counted = true; this.failedJoins++; this.conns.delete(conn); this.onChange(this.view()); } };
-    const t = setTimeout(failed, 20000);
-    conn.on('open', () => clearTimeout(t));
-    conn.on('iceStateChanged', st => { if (st === 'failed') { clearTimeout(t); failed(); } });
+    if (conn.relay) {
+      // Über den Ausweichweg verbunden – ein vorher gescheiterter Direktversuch zählt nicht mehr als Problem
+      if (this.failedPeers.delete(conn.peer)) this.onChange(this.view());
+    } else {
+      // Handy hat den Raum gefunden – kommt die direkte Verbindung zustande?
+      // (Wenn nicht, wechselt es von selbst auf den Ausweichweg; nur wer auch das nicht schafft, zählt.)
+      let done = false;
+      const failed = () => {
+        if (done || conn.open) return;
+        done = true;
+        this.conns.delete(conn);
+        if (!(this.hub && this.hub.has(conn.peer))) this.failedPeers.add(conn.peer);
+        this.onChange(this.view());
+      };
+      const t = setTimeout(failed, 20000);
+      conn.on('open', () => { clearTimeout(t); if (this.failedPeers.delete(conn.peer)) this.onChange(this.view()); });
+      conn.on('iceStateChanged', st => { if (st === 'failed') { clearTimeout(t); failed(); } });
+    }
     conn.on('data', msg => {
       // einfache Begrenzung: max. ~10 Nachrichten pro Sekunde
       const now = Date.now();
@@ -556,6 +573,7 @@ class LiveRoom {
   stop() {
     clearTimeout(this.saveTimer);
     Store.saveLive(this.live);
+    if (this.hub) { this.hub.destroy(); this.hub = null; }
     if (this.peer) { try { this.peer.destroy(); } catch { /* egal */ } this.peer = null; }
   }
 }

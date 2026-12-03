@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02j">
+<meta name="nr3-version" content="2026-12-03a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Systemcheck</title>
 <link rel="icon" href="assets/favicon.svg">
@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nr3">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02j">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-03a">
 <style>
   main { max-width: 720px; margin: 0 auto; padding: 24px 16px 60px; }
   h1 { font-size: 22px; margin-bottom: 6px; }
@@ -43,13 +43,13 @@
     <input type="file" id="file" hidden>
   </div>
 </main>
-<script src="vendor/fflate.min.js?v=2026-12-02j"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02j"></script>
-<script src="assets/common.js?v=2026-12-02j"></script>
-<script src="assets/canvas.js?v=2026-12-02j"></script>
-<script src="assets/store.js?v=2026-12-02j"></script>
-<script src="assets/pptx.js?v=2026-12-02j"></script>
-<script src="assets/import.js?v=2026-12-02j"></script>
+<script src="vendor/fflate.min.js?v=2026-12-03a"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-03a"></script>
+<script src="assets/common.js?v=2026-12-03a"></script>
+<script src="assets/canvas.js?v=2026-12-03a"></script>
+<script src="assets/store.js?v=2026-12-03a"></script>
+<script src="assets/pptx.js?v=2026-12-03a"></script>
+<script src="assets/import.js?v=2026-12-03a"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -135,21 +135,36 @@ async function run() {
       (has('srflx') ? '✓' : '✗') + ' über das Internet (STUN)',
       (has('relay') ? '✓' : '✗') + ' über Relais (TURN) – klappt auch, wenn Geräte im WLAN getrennt sind',
     ];
-    const status = has('relay') ? 'ok' : has('srflx') ? 'warn' : 'fail';
-    ice(status, lines.join('\n') + (status === 'ok' ? '' : status === 'warn'
-      ? '\nRelais blockiert: Funktioniert nur, wenn sich die Geräte direkt erreichen. In Firmen-WLANs mit getrennten Geräten (Client-Isolation) klappt es dann nicht – mobile Daten testen oder die IT bitten, TURN (Port 3478 UDP/TCP) freizugeben.'
-      : '\nDas Netzwerk blockiert Verbindungen nach außen. Mobile Daten testen oder die IT bitten, WebRTC (STUN/TURN, Port 3478 und 19302) freizugeben.'));
+    const status = has('relay') ? 'ok' : 'warn';
+    ice(status, lines.join('\n') + (status === 'ok' ? '' : has('srflx')
+      ? '\nTURN-Relais nicht erreichbar: Direkt klappt es nur, wenn sich die Geräte erreichen. Sonst laufen die Live-Umfragen automatisch über den Ausweichweg der Vermittlung (siehe unten) – etwas langsamer, aber funktioniert.'
+      : '\nDas Netzwerk blockiert direkte Verbindungen. Die Live-Umfragen laufen dann automatisch über den Ausweichweg der Vermittlung (siehe unten).'));
   } catch (e) { ice('warn', 'Test nicht möglich: ' + describeError(e)); }
 
   const peer = row('Raum-Vermittlung (PeerJS)');
+  const peers = [];
+  const openPeer = () => new Promise((res, rej) => {
+    const p = new window.Peer(peerOptions());
+    peers.push(p);
+    p.on('open', () => res(p));
+    p.on('error', e => rej(new Error(e.type || e.message)));
+  });
   try {
-    await withTimeout(new Promise((res, rej) => {
-      const p = new window.Peer(peerOptions());
-      p.on('open', () => { p.destroy(); res(); });
-      p.on('error', e => { p.destroy(); rej(new Error(e.type || e.message)); });
-    }), 12000, 'keine Antwort');
-    peer('ok', 'erreichbar');
+    const [a, b] = await withTimeout(Promise.all([openPeer(), openPeer()]), 12000, 'keine Antwort');
+    // Ausweichweg testen: eine Nachricht über die Vermittlung von a nach b schicken
+    let relayOk = false;
+    try {
+      await withTimeout(new Promise(res => {
+        relayListen(b, (msg, src) => { if (src === a.id && msg.k === 'd' && msg.m === 'test') res(); });
+        relaySend(a, b.id, { k: 'd', m: 'test' });
+      }), 8000, 'keine Antwort');
+      relayOk = true;
+    } catch { /* unten */ }
+    peer(relayOk ? 'ok' : 'warn', relayOk
+      ? 'erreichbar · Ausweichweg funktioniert (falls direkte Verbindungen blockiert sind, laufen die Live-Umfragen darüber)'
+      : 'erreichbar · Ausweichweg antwortet nicht – dann klappt es nur mit direkter Verbindung.');
   } catch (e) { peer('fail', 'Nicht erreichbar (' + e.message + '). Evtl. blockiert das Netzwerk (Firmen-Firewall). Ohne Vermittlung kann kein Raum geöffnet werden.'); }
+  finally { for (const p of peers) { try { p.destroy(); } catch { /* egal */ } } }
 }
 
 /** ICE-Kandidaten sammeln: host = direkt, srflx = über STUN, relay = über TURN */

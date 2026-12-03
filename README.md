@@ -128,13 +128,17 @@ Alles geht auch ohne Tastatur:
 - **Gespeichert wird nur in deinem Browser** (auch die Ergebnisse). Mit **„Datei sichern“** erhältst du eine
   `.nr3`-Datei für die Sicherung oder einen anderen Rechner; über „Gesicherte Datei öffnen“ lädst du sie wieder.
 - **Verbindung:** Wie beim Mehrspieler-Raum im Spiel verbinden sich die Handys per WebRTC **direkt** mit dem
-  Präsentations-Fenster. Der öffentliche Dienst **PeerJS** (0.peerjs.com) hilft nur beim Verbindungsaufbau –
-  Folien, Fragen und Antworten laufen nicht darüber. Am zuverlässigsten klappt es, wenn alle im **gleichen Netz** sind.
-- **Handy findet den Raum nicht / verbindet sich nicht?** Die Handy-Seite zeigt jetzt genau, woran es liegt
+  Präsentations-Fenster. Der öffentliche Dienst **PeerJS** (0.peerjs.com) hilft beim Verbindungsaufbau.
+- **Ausweichweg:** Lässt das Netzwerk keine direkte Verbindung zu (z. B. Handys im Mobilfunk, strenge
+  Firewalls, Firmen-WLAN mit getrennten Geräten), wechselt das Handy nach ca. 5 Sekunden **automatisch** auf
+  den Ausweichweg: Die kleinen Live-Nachrichten (Stimmen, Folienwechsel, Ergebnisse) laufen dann über die
+  ohnehin bestehende Verbindung zur Vermittlung – etwas langsamer, aber es funktioniert. Klappt die direkte
+  Verbindung später doch noch, wird zurückgewechselt. In der Präsentation zeigt der Tooltip über 👥, wie
+  viele über den Ausweichweg verbunden sind.
+- **Handy findet den Raum nicht / verbindet sich nicht?** Die Handy-Seite zeigt genau, woran es liegt
   (Vermittlung nicht erreichbar · Raum nicht geöffnet · Netzwerk blockiert die Verbindung) und hat ein
-  aufklappbares Protokoll. Der **Systemcheck** prüft, welche Verbindungswege das Netzwerk zulässt. Viele
-  Firmen-WLANs trennen Geräte voneinander (Client-Isolation) – dann klappt es nur über Relais-Server (TURN,
-  Port 3478 UDP/TCP) oder mit mobilen Daten.
+  aufklappbares Protokoll. Der **Systemcheck** prüft, welche Verbindungswege das Netzwerk zulässt und ob der
+  Ausweichweg funktioniert.
 - Teilnehmende sind **anonym** (zufällige ID im Browser, damit man seine Stimme ändern kann).
 - Animationen, Übergänge und Videos aus PowerPoint werden nicht übernommen; Bilder im Format EMF/WMF
   und eingebettete Objekte werden im Editor gestrichelt markiert. Fehlt eine Schrift auf dem Gerät, wird eine

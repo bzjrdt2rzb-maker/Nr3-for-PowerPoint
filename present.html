@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02j">
+<meta name="nr3-version" content="2026-12-03a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Präsentation</title>
 <link rel="icon" href="assets/favicon.svg">
@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nr3">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02j">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-03a">
 <style>
   html, body { height: 100%; overflow: hidden; background: #000; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -156,12 +156,12 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02j"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02j"></script>
-<script src="assets/common.js?v=2026-12-02j"></script>
-<script src="assets/canvas.js?v=2026-12-02j"></script>
-<script src="assets/store.js?v=2026-12-02j"></script>
-<script src="assets/live.js?v=2026-12-02j"></script>
+<script src="vendor/qrcode.js?v=2026-12-03a"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-03a"></script>
+<script src="assets/common.js?v=2026-12-03a"></script>
+<script src="assets/canvas.js?v=2026-12-03a"></script>
+<script src="assets/store.js?v=2026-12-03a"></script>
+<script src="assets/live.js?v=2026-12-03a"></script>
 <script>
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -207,6 +207,7 @@ function render(next) {
   }
   $('pos').textContent = v.slideCount ? `${v.slideIndex + 1} / ${v.slideCount}` : '0 / 0';
   $('aud').textContent = '👥 ' + v.audience;
+  $('aud').title = v.relayed ? `${v.audience} verbunden – davon ${v.relayed} über den Ausweichweg (Netzwerk ließ keine direkte Verbindung zu, funktioniert trotzdem)` : `${v.audience} verbunden`;
   const isQuiz = s && s.type === 'quiz';
   $('quizEnd').hidden = !(isQuiz && v.results && v.results.state === 'running');
   $('lock').style.display = interactive && !sv && !isQuiz ? '' : 'none';
@@ -222,7 +223,7 @@ function render(next) {
   const failNote = v.status === 'open' && v.failedJoins > dismissedFails;
   $('conn').style.display = v.status === 'open' && !failNote ? 'none' : 'block';
   $('conn').textContent = failNote
-    ? `⚠️ ${plural(v.failedJoins, 'Handy hat', 'Handys haben')} den Raum gefunden, konnte${v.failedJoins === 1 ? '' : 'n'} sich aber nicht verbinden – das Netzwerk blockiert vermutlich direkte Verbindungen. Tipp: Systemcheck auf beiden Geräten. (Klicken zum Ausblenden)`
+    ? `⚠️ ${plural(v.failedJoins, 'Handy hat', 'Handys haben')} den Raum gefunden, konnte${v.failedJoins === 1 ? '' : 'n'} sich aber nicht verbinden – auch nicht über den Ausweichweg. Tipp: Auf dem Handy „Nochmal versuchen“ bzw. die Seite neu laden; sonst Systemcheck auf beiden Geräten. (Klicken zum Ausblenden)`
     : v.statusText;
   $('conn').style.background = v.status === 'error' ? '#c92a2a' : failNote ? '#b35c00' : '#495057';
   $('conn').style.cursor = failNote ? 'pointer' : '';

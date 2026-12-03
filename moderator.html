@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02j">
+<meta name="nr3-version" content="2026-12-03a">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14161c">
 <title>Nr3 – Moderator</title>
@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nr3">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02j">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-03a">
 <style>
   html, body { min-height: 100%; }
   body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; touch-action: manipulation; }
@@ -96,11 +96,11 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02j"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02j"></script>
-<script src="assets/common.js?v=2026-12-02j"></script>
-<script src="assets/canvas.js?v=2026-12-02j"></script>
-<script src="assets/store.js?v=2026-12-02j"></script>
+<script src="vendor/qrcode.js?v=2026-12-03a"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-03a"></script>
+<script src="assets/common.js?v=2026-12-03a"></script>
+<script src="assets/canvas.js?v=2026-12-03a"></script>
+<script src="assets/store.js?v=2026-12-03a"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -364,9 +364,10 @@ async function startLocal() {
 }
 
 // ---------------- Verbindung: Handy als Fernbedienung ----------------
-let peer = null, retryTimer = null;
+let peer = null, link = null, retryTimer = null;
 function startRemote() {
   clearTimeout(retryTimer);
+  if (link) { link.close(); link = null; }
   if (peer) { try { peer.destroy(); } catch { /* egal */ } }
   if (!window.Peer) { waitScreen('📡', 'Verbindung nicht möglich', 'Die Verbindungs-Bibliothek konnte nicht geladen werden.'); return; }
   if (!state) waitScreen('⏳', 'Verbinde mit der Präsentation …', 'Raum ' + remoteCode);
@@ -380,9 +381,11 @@ function startRemote() {
       h('button', { class: 'btn primary big-btn', style: { marginTop: '12px' }, onclick: startRemote }, 'Jetzt nochmal versuchen'));
     retryTimer = setTimeout(startRemote, 4000);
   };
-  const timer = setTimeout(() => { if (!opened) again('Keine Verbindung zustande gekommen.'); }, 20000);
+  const timer = setTimeout(() => { if (!opened) again('Keine Verbindung zustande gekommen.'); }, 22000);
   p.on('open', () => {
-    const c = p.connect(PEER_PREFIX + remoteCode, { serialization: 'json', reliable: true });
+    // direkt – oder, wenn das Netzwerk das nicht zulässt, über den Ausweichweg
+    const c = roomLink(p, PEER_PREFIX + remoteCode);
+    link = c;
     c.on('open', () => {
       if (peer !== p) return;
       opened = true; clearTimeout(timer);
@@ -399,6 +402,7 @@ function startRemote() {
   });
 }
 
+addEventListener('pagehide', () => { if (link) link.close(); });
 if (isLocal) startLocal();
 else if (remoteCode && remoteKey) startRemote();
 else waitScreen('🎤', 'Moderator-Ansicht', 'Öffne diese Ansicht in der Präsentation über „🎤 Moderator“ – im zweiten Fenster oder per QR-Code auf dem Handy.');

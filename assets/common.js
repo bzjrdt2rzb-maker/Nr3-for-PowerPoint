@@ -3,7 +3,7 @@
 
 // Versionsprüfung: Seite und Programmdateien müssen zusammenpassen (sonst einmal neu laden,
 // z. B. wenn der Browser noch alte Dateien zwischengespeichert hat)
-const APP_VERSION = '2026-12-02j';
+const APP_VERSION = '2026-12-03a';
 (() => {
   const meta = document.querySelector('meta[name="nr3-version"]');
   const pageVersion = meta && meta.content;
@@ -46,6 +46,193 @@ const ICE_SERVERS = [
   },
 ];
 const peerOptions = () => Object.assign({ debug: 0, config: { iceServers: ICE_SERVERS } }, window.NR3_PEER || {});
+
+// ---------------------------------------------------------------------------
+// Ausweichweg („Relais“): Lässt das Netzwerk keine direkte Verbindung zu (Mobilfunk mit geteilten
+// Adressen, strenge Firewalls, gesperrte TURN-Server), laufen die kleinen Live-Nachrichten über die
+// ohnehin bestehende Verbindung zur Vermittlung. Der PeerJS-Server leitet Signalisierungs-Nachrichten
+// unverändert an die Ziel-ID weiter; den Absender setzt der Server selbst – er ist nicht fälschbar.
+// PeerJS selbst ignoriert diese Nachrichten (keine connectionId).
+// ---------------------------------------------------------------------------
+const RELAY_TAG = 'nr3r';
+const RELAY_GAP = 400; // Zustands-Updates über den Ausweichweg höchstens ~2–3 pro Sekunde
+function relaySend(peer, dst, payload) {
+  const s = peer && peer.socket;
+  if (!s || peer.destroyed || peer.disconnected) return false;
+  try { s.send({ type: 'CANDIDATE', dst, payload: Object.assign({ [RELAY_TAG]: 1 }, payload) }); return true; } catch { return false; }
+}
+/** Relais-Nachrichten empfangen: fn(payload, absenderId). „expire“ = Ziel war nicht (mehr) erreichbar. */
+function relayListen(peer, fn) {
+  const s = peer && peer.socket;
+  if (!s || !s.on) return () => {};
+  const handler = m => {
+    if (!m || typeof m.src !== 'string') return;
+    if (m.type === 'EXPIRE') fn({ k: 'expire' }, m.src);
+    else if (m.type === 'CANDIDATE' && m.payload && m.payload[RELAY_TAG] === 1) fn(m.payload, m.src);
+  };
+  s.on('message', handler);
+  return () => { try { s.off('message', handler); } catch { /* egal */ } };
+}
+
+/** Präsentations-Seite: nimmt Verbindungen über den Ausweichweg an (wie peer.on('connection')). */
+class RelayHub {
+  constructor(peer, onConn) {
+    this.peer = peer;
+    this.onConn = onConn;
+    this.conns = new Map(); // Absender-ID -> RelayConn
+    this.unlisten = relayListen(peer, (p, src) => this.inbound(p, src));
+    // Wer sich ~50 s nicht meldet (Handy aus, Seite zu), ist weg
+    this.sweep = setInterval(() => { const now = Date.now(); for (const c of [...this.conns.values()]) if (now - c.last > 50000) c.end(); }, 10000);
+  }
+  inbound(p, src) {
+    let c = this.conns.get(src);
+    if (p.k === 'expire') { if (c) c.end(); return; }
+    if (p.k === 'syn') {
+      const sid = String(p.s || '').slice(0, 40);
+      if (c && c.sid === sid) { relaySend(this.peer, src, { k: 'ack', s: sid }); return; } // doppelt angekommen
+      if (c) c.end();
+      if (this.conns.size >= 400) return;
+      c = new RelayConn(this, src, sid);
+      this.conns.set(src, c);
+      relaySend(this.peer, src, { k: 'ack', s: sid });
+      this.onConn(c);
+      return;
+    }
+    if (!c) { if (p.k !== 'bye') relaySend(this.peer, src, { k: 'bye' }); return; } // unbekannt (z. B. nach Neuladen)
+    c.last = Date.now();
+    if (p.k === 'd') c.emit('data', p.m);
+    else if (p.k === 'ping') relaySend(this.peer, src, { k: 'pong' });
+    else if (p.k === 'bye') c.end();
+  }
+  has(peerId) { return this.conns.has(peerId); }
+  destroy() {
+    clearInterval(this.sweep);
+    for (const c of [...this.conns.values()]) c.close();
+    this.unlisten();
+  }
+}
+
+/** Eine Verbindung über den Ausweichweg – verhält sich wie eine PeerJS-DataConnection. */
+class RelayConn {
+  constructor(hub, peerId, sid) {
+    Object.assign(this, { hub, peer: peerId, sid, open: true, relay: true, last: Date.now(), handlers: {}, pending: {}, timer: null, lastFlush: 0 });
+  }
+  on(ev, fn) { (this.handlers[ev] = this.handlers[ev] || []).push(fn); return this; }
+  emit(ev, ...a) { for (const fn of this.handlers[ev] || []) { try { fn(...a); } catch (e) { console.error(e); } } }
+  send(msg) {
+    if (!this.open) return;
+    if (msg && (msg.t === 'state' || msg.t === 'mod')) {
+      // Zustand: nur der neueste zählt – zusammenfassen, um die Vermittlung zu schonen
+      this.pending[msg.t] = msg;
+      if (!this.timer) this.timer = setTimeout(() => this.flush(), Math.max(0, this.lastFlush + RELAY_GAP - Date.now()));
+    } else relaySend(this.hub.peer, this.peer, { k: 'd', m: msg });
+  }
+  flush() {
+    this.timer = null;
+    this.lastFlush = Date.now();
+    const list = Object.values(this.pending);
+    this.pending = {};
+    for (const m of list) relaySend(this.hub.peer, this.peer, { k: 'd', m });
+  }
+  close() { if (this.open) relaySend(this.hub.peer, this.peer, { k: 'bye' }); this.end(); }
+  end() {
+    if (!this.open) return;
+    this.open = false;
+    clearTimeout(this.timer);
+    if (this.hub.conns.get(this.peer) === this) this.hub.conns.delete(this.peer);
+    this.emit('close');
+  }
+}
+
+/**
+ * Handy / Fernbedienung: Verbindung zum Raum. Erst direkt (WebRTC); kommt die nicht schnell zustande,
+ * automatisch über den Ausweichweg. Verhält sich wie eine PeerJS-Verbindung: .open, .via ('direct' |
+ * 'relay'), .send(), .close(), .on('open' | 'data' | 'close'). 'open' kann ein zweites Mal kommen,
+ * wenn die direkte Verbindung doch noch klappt (dann wird gewechselt – z. B. „hello“ neu senden).
+ */
+function roomLink(peer, hostId, opts = {}) {
+  const log = opts.log || (() => {});
+  const handlers = {};
+  const emit = (ev, ...a) => { for (const fn of handlers[ev] || []) { try { fn(...a); } catch (e) { console.error(e); } } };
+  const sid = newSlideId();
+  let ended = false, relayState = null, synTries = 0, synTimer = null, pingTimer = null, lastHeard = 0, unlisten = null, relayAnswered = false;
+  const direct = peer.connect(hostId, { serialization: 'json', reliable: true });
+  const L = {
+    open: false, via: null, direct,
+    /** Hat die Präsentation geantwortet? (Dann gibt es den Raum – es hakt an der Verbindung selbst) */
+    get answered() { return relayAnswered || !!(direct.peerConnection && direct.peerConnection.remoteDescription); },
+    get iceState() { return direct.peerConnection ? direct.peerConnection.iceConnectionState : 'unbekannt'; },
+    on(ev, fn) { (handlers[ev] = handlers[ev] || []).push(fn); return L; },
+    send(msg) {
+      if (L.via === 'direct') { if (direct.open) direct.send(msg); }
+      else if (L.via === 'relay') relaySend(peer, hostId, { k: 'd', m: msg });
+    },
+    close() { finish(false); },
+  };
+  const stopRelay = bye => {
+    clearTimeout(synTimer); clearInterval(pingTimer);
+    if (relayState && bye) relaySend(peer, hostId, { k: 'bye' });
+    relayState = null;
+    if (unlisten) { unlisten(); unlisten = null; }
+  };
+  const finish = notify => {
+    if (ended) return;
+    ended = true;
+    clearTimeout(relayTimer);
+    const was = L.open;
+    L.open = false;
+    stopRelay(true);
+    try { direct.close(); } catch { /* egal */ }
+    if (notify && was) emit('close');
+  };
+  const lost = why => { log('Ausweichweg getrennt: ' + why); finish(true); };
+  const startRelay = why => {
+    if (ended || relayState || L.via === 'direct' || peer.destroyed) return;
+    clearTimeout(relayTimer);
+    log('Direkte Verbindung klappt nicht (' + why + ') – nutze den Ausweichweg über die Vermittlung');
+    relayState = 'wait';
+    unlisten = relayListen(peer, (p, src) => {
+      if (src !== hostId || ended) return;
+      if (p.k === 'expire') { if (relayState === 'open' && L.via === 'relay') lost('Präsentation nicht erreichbar'); return; }
+      lastHeard = Date.now();
+      if (p.k === 'ack' && p.s === sid && relayState === 'wait') {
+        relayState = 'open';
+        relayAnswered = true;
+        clearTimeout(synTimer);
+        pingTimer = setInterval(() => {
+          if (Date.now() - lastHeard > 40000) lost('keine Antwort mehr');
+          else relaySend(peer, hostId, { k: 'ping' });
+        }, 15000);
+        L.via = 'relay'; L.open = true;
+        log('Verbunden über den Ausweichweg ✓');
+        emit('open');
+      } else if (p.k === 'd' && L.via === 'relay') emit('data', p.m);
+      else if (p.k === 'bye' && relayState === 'open') lost('von der Präsentation beendet');
+    });
+    const syn = () => {
+      if (relayState !== 'wait' || synTries++ >= 4) return;
+      relaySend(peer, hostId, { k: 'syn', s: sid });
+      synTimer = setTimeout(syn, 3000);
+    };
+    syn();
+  };
+  const relayTimer = setTimeout(() => startRelay('dauert zu lange'), opts.relayAfter == null ? 5000 : opts.relayAfter);
+  direct.on('iceStateChanged', st => { log('Direkte Verbindung: ' + st); if (st === 'failed') startRelay('blockiert'); });
+  direct.on('open', () => {
+    if (ended) return;
+    clearTimeout(relayTimer);
+    if (relayState) { log('Direkte Verbindung klappt doch – wechsle'); stopRelay(true); }
+    L.via = 'direct'; L.open = true;
+    log('Direkt verbunden ✓');
+    emit('open');
+  });
+  direct.on('data', m => { if (L.via === 'direct') emit('data', m); });
+  direct.on('close', () => { if (L.via === 'direct') finish(true); else if (!L.open) startRelay('nicht zustande gekommen'); });
+  direct.on('error', () => { if (L.via === 'direct') finish(true); });
+  // Vermittlung weg: der Ausweichweg ist damit auch weg
+  peer.on('disconnected', () => { if (L.via === 'relay') lost('Vermittlung getrennt'); });
+  return L;
+}
 
 function newSlideId() {
   const a = new Uint8Array(10);
