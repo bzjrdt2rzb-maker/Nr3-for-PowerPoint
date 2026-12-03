@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-02i">
+<meta name="nr3-version" content="2026-12-02j">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Präsentation</title>
 <link rel="icon" href="assets/favicon.svg">
@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nr3">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-02i">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-02j">
 <style>
   html, body { height: 100%; overflow: hidden; background: #000; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -156,12 +156,12 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-02i"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-02i"></script>
-<script src="assets/common.js?v=2026-12-02i"></script>
-<script src="assets/canvas.js?v=2026-12-02i"></script>
-<script src="assets/store.js?v=2026-12-02i"></script>
-<script src="assets/live.js?v=2026-12-02i"></script>
+<script src="vendor/qrcode.js?v=2026-12-02j"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-02j"></script>
+<script src="assets/common.js?v=2026-12-02j"></script>
+<script src="assets/canvas.js?v=2026-12-02j"></script>
+<script src="assets/store.js?v=2026-12-02j"></script>
+<script src="assets/live.js?v=2026-12-02j"></script>
 <script>
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -414,7 +414,7 @@ window.addEventListener('pagehide', () => room && room.stop());
     if (!pres) throw new Error('nicht gefunden');
     document.title = 'Nr3 – ' + pres.title;
     await Store.preload(pres);
-    if (pres.design && pres.design.v !== 2) { await Canvas.analyzeDesign(pres.design); await Store.save(pres); }
+    if (pres.design && pres.design.v !== Canvas.DESIGN_V) { await Canvas.analyzeDesign(pres.design); await Store.save(pres); }
     const live = await Store.getLive(id);
     const start = params.get('start');
     if (start !== null) {

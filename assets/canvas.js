@@ -933,7 +933,8 @@ const Canvas = (() => {
     const t = d.title || {}, b = d.body || {}, p = d.palette || {};
     return {
       id: (typeof d.id === 'string' ? d.id.replace(/[^A-Za-z0-9]/g, '') : '').slice(0, 20) || newSlideId(),
-      v: d.v === 2 ? 2 : 1, dark: !!d.dark,
+      v: [2, 3].includes(d.v) ? d.v : 1, dark: !!d.dark,
+      orig: Array.isArray(d.orig) ? d.orig.map(okColor).filter(Boolean).slice(0, 8) : undefined,
       aspect: base.aspect, bg: base.bg, items: base.items.filter(i => i.kind !== 'missing'),
       title: Object.assign(rect(t, { x: 5, y: 4, w: 90, h: 15 }), {
         font: okFont(t.font), size: okNum(t.size, 1.5, 8, 4.2), color: okColor(t.color), bold: !!t.bold, italic: !!t.italic,
@@ -999,8 +1000,21 @@ const Canvas = (() => {
     return area <= 8 && nearEdge;
   }
 
-  const DARK_SET = ['#ffd43b', '#74c0fc', '#8ce99a', '#faa2c1', '#b197fc', '#ffa94d'];
-  const LIGHT_SET = ['#3b5bdb', '#f08c00', '#2f9e44', '#e64980', '#7048e8', '#1098ad'];
+  // Ergänzungsfarben (eher sanft, damit sie zu den Vorlagenfarben passen)
+  const DARK_SET = ['#74c0fc', '#63e6be', '#faa2c1', '#ffd43b', '#ffa94d', '#8ce99a'];
+  const LIGHT_SET = ['#3b5bdb', '#1098ad', '#e64980', '#f08c00', '#2f9e44', '#7048e8'];
+  // Ergänzungsfarben der ersten Version – beim Neuberechnen wieder herausnehmen
+  const OLD_FILL = new Set(['#ffd43b', '#74c0fc', '#8ce99a', '#faa2c1', '#b197fc', '#ffa94d', '#3b5bdb', '#f08c00', '#2f9e44', '#e64980', '#7048e8', '#1098ad']);
+  const DESIGN_V = 3;
+  /** Farbton (0–360), Sättigung und Helligkeit (0–1) */
+  function hsl(rgb) {
+    const [r, g, b] = rgb, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, dd = mx - mn;
+    if (!dd) return [0, 0, l];
+    const s = dd / (1 - Math.abs(2 * l - 1));
+    let hh = mx === r ? ((g - b) / dd) % 6 : mx === g ? (b - r) / dd + 2 : (r - g) / dd + 4;
+    hh *= 60; if (hh < 0) hh += 360;
+    return [hh, s, l];
+  }
 
   /**
    * Tatsächliche Hintergrundhelligkeit bestimmen (auch bei Bildern) und Farben mit genug Kontrast wählen.
@@ -1027,11 +1041,19 @@ const Canvas = (() => {
     p.bg = toHex(rgb);
     p.muted = dark ? 'rgba(255,255,255,0.72)' : 'rgba(0,0,0,0.6)';
     p.panel = dark ? 'rgba(255,255,255,0.13)' : 'rgba(0,0,0,0.055)';
-    // Diagrammfarben: Akzentfarben der Vorlage mit genug Kontrast, sonst gut sichtbare Standardfarben
-    const usable = [];
-    for (const c of p.colors) { const v = hexRgb(c); if (v && contrast(v, rgb) >= 2.4 && !usable.includes(c)) usable.push(c); }
-    for (const c of dark ? DARK_SET : LIGHT_SET) if (usable.length < 6 && !usable.includes(c)) usable.push(c);
-    p.colors = usable.slice(0, 8);
+    // Diagrammfarben: Akzentfarben der Vorlage mit genug Kontrast (keine Grautöne, keine fast gleichen Farben),
+    // ergänzt um sanfte Standardfarben
+    if (!d.orig) d.orig = (d.v === 2 ? p.colors.filter(c => !OLD_FILL.has(String(c).toLowerCase())) : p.colors).slice(0, 8);
+    const usable = [], seen = [];
+    const distinct = v => { const [hh, , l] = hsl(v); return seen.every(([h2, , l2]) => Math.min(Math.abs(hh - h2), 360 - Math.abs(hh - h2)) >= 18 || Math.abs(l - l2) >= 0.17); };
+    const take = (c, minC) => {
+      const v = hexRgb(c);
+      if (!v || usable.length >= 6 || usable.includes(c) || contrast(v, rgb) < minC || hsl(v)[1] < 0.15 || !distinct(v)) return;
+      usable.push(c); seen.push(hsl(v));
+    };
+    for (const c of d.orig) take(c, 2.4);
+    for (const c of dark ? DARK_SET : LIGHT_SET) take(c, 1.5);
+    p.colors = usable.length ? usable : (dark ? DARK_SET : LIGHT_SET).slice();
     // Akzent (Timer, Zahlen): Farbton der Vorlage behalten, bei zu wenig Kontrast aufhellen bzw. abdunkeln
     const strengthen = (c, min) => {
       let v = hexRgb(c);
@@ -1042,9 +1064,9 @@ const Canvas = (() => {
     };
     p.accent = strengthen(p.accent, 3) || usable[0];
     d.dark = dark;
-    d.v = 2;
+    d.v = DESIGN_V;
     return d;
   }
 
-  return { render, sanitizeHtml, sanitizeSlideData, sanitizeItem, sanitizeDesign, analyzeDesign, isDecoration, isBackdrop, fontCss, Editor, chartSvg };
+  return { render, sanitizeHtml, sanitizeSlideData, sanitizeItem, sanitizeDesign, analyzeDesign, DESIGN_V, isDecoration, isBackdrop, fontCss, Editor, chartSvg };
 })();

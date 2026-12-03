@@ -43,7 +43,8 @@ Beim Import einer .pptx wird das Design der Vorlage übernommen (**Design: aus P
 Abstimmungs-, Text- und Einladungsfolien nutzen dabei ein festes, gut lesbares Layout (Titel oben links, QR-Kasten
 oben rechts, Ergebnis darunter); große Deko-Grafiken der Vorlage und alles, was unter Titel, QR-Code oder Ergebnis
 läge, werden weggelassen. Schrift- und Diagrammfarben werden nach der tatsächlichen Helligkeit des Hintergrunds
-gewählt, damit auch auf dunklen Bild-Hintergründen alles kontrastreich bleibt. Bereits gespeicherte Präsentationen
+gewählt, damit auch auf dunklen Bild-Hintergründen alles kontrastreich bleibt. Diagramme sind dabei leicht
+transparent und nutzen die Vorlagenfarben ohne Grautöne, ergänzt um sanfte, passende Farben. Bereits gespeicherte Präsentationen
 werden beim nächsten Öffnen automatisch neu berechnet. Auch die Handys des Publikums übernehmen die Akzentfarbe.
 
 ### Titel, Ergebnis und QR-Kasten verschieben

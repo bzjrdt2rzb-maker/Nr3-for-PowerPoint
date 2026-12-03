@@ -377,3 +377,9 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; co
 .stage.designed .r-bars .total, .stage.designed .r-empty, .stage.designed .r-hidden { color: var(--s-muted); }
 .stage.designed .r-empty .big { color: var(--s-text); }
 .stage.designed .r-bar .val, .stage.designed .r-bar .lab { color: var(--s-text); }
+/* Diagramme im PowerPoint-Design leicht transparent – sie fügen sich so in Hintergrund und Bilder ein */
+.stage.designed .r-bar .fill { background: var(--col); background: color-mix(in srgb, var(--col) 72%, transparent); box-shadow: inset 0 .35cqw 0 var(--col); }
+.stage.designed .r-donut circle, .stage.designed .r-legend i { opacity: .8; }
+.stage.designed .r-board .b-bar i { background: var(--col); background: color-mix(in srgb, var(--col) 75%, transparent); }
+.stage.designed .r-quiz .q-tile { background: var(--col); background: color-mix(in srgb, var(--col) 86%, transparent); }
+.stage.designed .r-quiz.done .q-tile.wrong { opacity: .45; }
