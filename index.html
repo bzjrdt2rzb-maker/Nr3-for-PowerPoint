@@ -2,14 +2,14 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-03a">
+<meta name="nr3-version" content="2026-12-03b">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#3b5bdb">
 <title>Mitmachen</title>
 <link rel="icon" href="assets/favicon.svg">
 <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Nr3">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-03a">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-03b">
 <style>
   body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
   header { padding: 14px 18px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -109,8 +109,8 @@
 <footer>Anonym · Nr3 for PowerPoint</footer>
 <div class="reactbar" id="reactbar" hidden role="toolbar" aria-label="Reaktion senden"></div>
 
-<script src="vendor/peerjs.min.js?v=2026-12-03a"></script>
-<script src="assets/common.js?v=2026-12-03a"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-03b"></script>
+<script src="assets/common.js?v=2026-12-03b"></script>
 <script>
 'use strict';
 const main = document.getElementById('main');
@@ -222,10 +222,11 @@ function showFailure(kind, detail) {
   main.append(h('div', { class: 'waiting', style: { marginTop: '6vh' } },
     h('div', { class: 'emoji' }, f.emoji), h('h1', {}, f.title.replace('{code}', code))),
     h('ul', { class: 'fail-tips' }, f.tips.map(t => h('li', {}, t))),
-    h('button', { class: 'btn primary big-btn', onclick: () => start(code) }, 'Nochmal versuchen'),
+    // neu laden statt nur neu verbinden – so ist sicher die aktuelle Version der Seite aktiv
+    h('button', { class: 'btn primary big-btn', onclick: () => { if (!freshReload(String(Date.now()), true)) start(code); } }, 'Nochmal versuchen'),
     h('button', { class: 'btn big-btn', onclick: () => { history.replaceState(null, '', location.pathname); showCodeEntry(); } }, 'Anderen Code eingeben'),
     h('details', { class: 'fail-log' }, h('summary', {}, 'Details für die Fehlersuche'),
-      h('pre', {}, [`Code: ${code}`, `Fehler: ${kind}${detail ? ' (' + detail + ')' : ''}`, navigator.userAgent, '', ...connLog].join('\n')),
+      h('pre', {}, [`Code: ${code}`, `Fehler: ${kind}${detail ? ' (' + detail + ')' : ''}`, `Version: ${APP_VERSION}`, navigator.userAgent, '', ...connLog].join('\n')),
       h('a', { href: 'check.html' }, 'Systemcheck öffnen')));
 }
 
@@ -297,6 +298,15 @@ function connect() {
 addEventListener('pagehide', () => { if (link) link.close(); });
 addEventListener('pageshow', e => { if (e.persisted && code) start(code); });
 
+/** Seite mit neuer Adresse laden, damit der Browser sie sicher frisch holt (je Version nur einmal) */
+function freshReload(v, always) {
+  const key = 'nr3-upd-' + v;
+  try { if (!always && sessionStorage.getItem(key)) return false; sessionStorage.setItem(key, '1'); } catch { if (!always) return false; }
+  leave();
+  location.replace(location.pathname + '?r=' + encodeURIComponent(code || '') + '&v=' + encodeURIComponent(v));
+  return true;
+}
+
 // Präsentation neu geladen oder kurz weg: automatisch wieder verbinden
 function retry() {
   clearTimeout(retryTimer);
@@ -335,6 +345,8 @@ function sendReaction(e, btn) {
 function onMessage(msg) {
   if (!msg || typeof msg !== 'object') return;
   if (msg.t === 'state') {
+    // Präsentation läuft mit neuerer Version: diese Seite einmal frisch laden (aus dem Netz, nicht dem Zwischenspeicher)
+    if (typeof msg.appV === 'string' && msg.appV > APP_VERSION && freshReload(msg.appV)) return;
     // Quiz-Countdown an die eigene Uhr anpassen
     if (msg.quiz) msg.quiz.deadline = Date.now() + msg.quiz.remaining;
     state = msg; render(); updateReactbar();

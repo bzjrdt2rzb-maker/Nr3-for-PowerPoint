@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="nr3-version" content="2026-12-03a">
+<meta name="nr3-version" content="2026-12-03b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nr3 – Präsentation</title>
 <link rel="icon" href="assets/favicon.svg">
@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nr3">
-<link rel="stylesheet" href="assets/common.css?v=2026-12-03a">
+<link rel="stylesheet" href="assets/common.css?v=2026-12-03b">
 <style>
   html, body { height: 100%; overflow: hidden; background: #000; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -156,12 +156,12 @@
   </div>
 </div>
 
-<script src="vendor/qrcode.js?v=2026-12-03a"></script>
-<script src="vendor/peerjs.min.js?v=2026-12-03a"></script>
-<script src="assets/common.js?v=2026-12-03a"></script>
-<script src="assets/canvas.js?v=2026-12-03a"></script>
-<script src="assets/store.js?v=2026-12-03a"></script>
-<script src="assets/live.js?v=2026-12-03a"></script>
+<script src="vendor/qrcode.js?v=2026-12-03b"></script>
+<script src="vendor/peerjs.min.js?v=2026-12-03b"></script>
+<script src="assets/common.js?v=2026-12-03b"></script>
+<script src="assets/canvas.js?v=2026-12-03b"></script>
+<script src="assets/store.js?v=2026-12-03b"></script>
+<script src="assets/live.js?v=2026-12-03b"></script>
 <script>
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -182,7 +182,8 @@ const control = (action, extra) => room && room.control(action, extra);
 
 function slide() { return v ? v.slide : null; }
 let dismissedFails = 0;
-$('conn').addEventListener('click', () => { if (v && v.failedJoins) { dismissedFails = v.failedJoins; render(v); } });
+const joinProblems = v => (v.failedJoins || 0) + (v.staleJoins || 0);
+$('conn').addEventListener('click', () => { if (v && joinProblems(v)) { dismissedFails = joinProblems(v); render(v); } });
 
 function render(next) {
   v = next;
@@ -220,10 +221,12 @@ function render(next) {
   $('qrBigCode').innerHTML = v.code ? qrSvg(joinLink(v.code)) : '';
   $('qrBigUrl').textContent = shortJoinUrl();
   $('qrBigNum').textContent = v.code || '…';
-  const failNote = v.status === 'open' && v.failedJoins > dismissedFails;
+  const failNote = v.status === 'open' && joinProblems(v) > dismissedFails;
   $('conn').style.display = v.status === 'open' && !failNote ? 'none' : 'block';
   $('conn').textContent = failNote
-    ? `⚠️ ${plural(v.failedJoins, 'Handy hat', 'Handys haben')} den Raum gefunden, konnte${v.failedJoins === 1 ? '' : 'n'} sich aber nicht verbinden – auch nicht über den Ausweichweg. Tipp: Auf dem Handy „Nochmal versuchen“ bzw. die Seite neu laden; sonst Systemcheck auf beiden Geräten. (Klicken zum Ausblenden)`
+    ? [v.staleJoins ? `⚠️ ${plural(v.staleJoins, 'Handy hat', 'Handys haben')} noch eine alte Version der Mitmach-Seite geöffnet und kam${v.staleJoins === 1 ? '' : 'en'} deshalb nicht durch – dort die Seite schließen und den QR-Code neu scannen.` : '',
+      v.failedJoins ? `⚠️ ${plural(v.failedJoins, 'Handy hat', 'Handys haben')} den Raum gefunden, konnte${v.failedJoins === 1 ? '' : 'n'} sich aber nicht verbinden – auch nicht über den Ausweichweg. Bitte auf dem Handy „Details für die Fehlersuche“ aufklappen (Screenshot).` : '',
+      '(Klicken zum Ausblenden)'].filter(Boolean).join(' ')
     : v.statusText;
   $('conn').style.background = v.status === 'error' ? '#c92a2a' : failNote ? '#b35c00' : '#495057';
   $('conn').style.cursor = failNote ? 'pointer' : '';

@@ -233,6 +233,7 @@ class LiveRoom {
     this.conns = new Map(); // conn -> { pid, tokens, last }
     this.status = 'connecting';
     this.failedPeers = new Set(); // Handys, die den Raum gefunden haben, aber gar nicht verbinden konnten
+    this.stalePeers = new Set();  // … und dabei noch eine alte Seite ohne Ausweichweg geöffnet hatten
     this.statusText = 'Raum wird geöffnet …';
     this.peer = null;
     this.saveTimer = null;
@@ -282,7 +283,7 @@ class LiveRoom {
       revealed: !!(slide && this.live.reveal[slide.id]),
       results: aggregate(this.live, slide),
       audience: this.audience(),
-      status: this.status, statusText: this.statusText, failedJoins: this.failedPeers.size, relayed: this.relayed(),
+      status: this.status, statusText: this.statusText, failedJoins: this.failedPeers.size, staleJoins: this.stalePeers.size, relayed: this.relayed(),
       board: slide && slide.type === 'leaderboard' ? this.boardTop() : null,
       survey: this.pres.surveyMode ? { released: !!this.live.released, locked: !!this.live.surveyLocked, participants: this.surveyParticipants(), questions: this.questions().length } : null,
     };
@@ -441,7 +442,8 @@ class LiveRoom {
   }
 
   personal(base, slide, pid, lb) {
-    const o = Object.assign({}, base, { me: myState(this.live, slide, pid) });
+    // appV: Handys mit älterer Seite laden sich damit selbst neu
+    const o = Object.assign({}, base, { me: myState(this.live, slide, pid), appV: APP_VERSION });
     if (base.survey) o.surveyMe = this.surveyMe(pid);
     if (this.hasQuiz()) {
       if (!lb) lb = new Map(leaderboard(this.pres, this.live).map(e => [e.pid, e]));
@@ -502,6 +504,7 @@ class LiveRoom {
     for (const conn of this.conns.keys()) try { conn.close(); } catch { /* egal */ }
     this.conns.clear();
     this.failedPeers.clear();
+    this.stalePeers.clear();
     this.start(0);
   }
 
@@ -519,7 +522,9 @@ class LiveRoom {
         if (done || conn.open) return;
         done = true;
         this.conns.delete(conn);
-        if (!(this.hub && this.hub.has(conn.peer))) this.failedPeers.add(conn.peer);
+        // Ohne Versionsangabe = alte Mitmach-Seite (kennt den Ausweichweg noch nicht)
+        const fresh = conn.metadata && typeof conn.metadata.v === 'string';
+        if (!(this.hub && this.hub.has(conn.peer))) (fresh ? this.failedPeers : this.stalePeers).add(conn.peer);
         this.onChange(this.view());
       };
       const t = setTimeout(failed, 20000);

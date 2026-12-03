@@ -3,7 +3,7 @@
 
 // Versionsprüfung: Seite und Programmdateien müssen zusammenpassen (sonst einmal neu laden,
 // z. B. wenn der Browser noch alte Dateien zwischengespeichert hat)
-const APP_VERSION = '2026-12-03a';
+const APP_VERSION = '2026-12-03b';
 (() => {
   const meta = document.querySelector('meta[name="nr3-version"]');
   const pageVersion = meta && meta.content;
@@ -93,6 +93,7 @@ class RelayHub {
       if (c) c.end();
       if (this.conns.size >= 400) return;
       c = new RelayConn(this, src, sid);
+      c.metadata = { v: String(p.v || '').slice(0, 24) };
       this.conns.set(src, c);
       relaySend(this.peer, src, { k: 'ack', s: sid });
       this.onConn(c);
@@ -156,7 +157,8 @@ function roomLink(peer, hostId, opts = {}) {
   const emit = (ev, ...a) => { for (const fn of handlers[ev] || []) { try { fn(...a); } catch (e) { console.error(e); } } };
   const sid = newSlideId();
   let ended = false, relayState = null, synTries = 0, synTimer = null, pingTimer = null, lastHeard = 0, unlisten = null, relayAnswered = false;
-  const direct = peer.connect(hostId, { serialization: 'json', reliable: true });
+  // Version mitschicken: so erkennt die Präsentation Handys mit veralteter Seite (ohne Ausweichweg)
+  const direct = peer.connect(hostId, { serialization: 'json', reliable: true, metadata: { v: APP_VERSION } });
   const L = {
     open: false, via: null, direct,
     /** Hat die Präsentation geantwortet? (Dann gibt es den Raum – es hakt an der Verbindung selbst) */
@@ -211,7 +213,7 @@ function roomLink(peer, hostId, opts = {}) {
     });
     const syn = () => {
       if (relayState !== 'wait' || synTries++ >= 4) return;
-      relaySend(peer, hostId, { k: 'syn', s: sid });
+      relaySend(peer, hostId, { k: 'syn', s: sid, v: APP_VERSION });
       synTimer = setTimeout(syn, 3000);
     };
     syn();
@@ -866,7 +868,8 @@ function formatCode(code) {
 
 /** Basis-Adresse der App (Ordner von index.html), z. B. https://name.github.io/repo/ */
 function appBase() { return new URL('.', location.href).href; }
-function joinLink(code) { return appBase() + '?r=' + encodeURIComponent(code); }
+// Mit Versionsangabe: ein frisch gescannter QR-Code lädt sicher die aktuelle Seite (nicht aus dem Browser-Zwischenspeicher)
+function joinLink(code) { return appBase() + '?r=' + encodeURIComponent(code) + '&v=' + encodeURIComponent(APP_VERSION); }
 function shortJoinUrl() { return appBase().replace(/^https?:\/\//, '').replace(/\/$/, ''); }
 
 /** Beispiel-Rangliste für die Vorschau im Editor */
